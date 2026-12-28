@@ -15,7 +15,8 @@
  * Benchmark, with a ramp and a high exit, its mint ● box and target, one column more: one move more) and the user's clearing of
  * the Benchmark (2026-12-28: its wooden shelves and the loose plant gone, the same plan parking the yellow ■ on the second
  * belt's input instead of the corner) and T2 (that second belt turned to cross over the first, in a map of 16 columns; its
- * mint ● box starts under it, and the «●» cue of the north rack moved to its top slot).
+ * mint ● box starts under it, and the «●» cue of the north rack moved to its top slot) and the user's margin
+ * (2026-12-28: both belts three cells clear of every wall, in a map of 17 × 10, that cue back in its bottom slot).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -64,8 +65,8 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3). And its
     // climbing one (T1), over the first (T2): the ramp, four ceiling cells and its end exit s3 at level 2.
     expect(benchmark.storage.conveyors).toEqual([
-      'c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · salida s2 (9,1) en 8,1 · botón 7,2',
-      'c2 e2 (13,1) → 12,1 11,1 10,1 9,1 8,1 7,1 → s3 (6,1) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · botón 13,2',
+      'c1 e1 (8,5) → 8,4 → s1 (8,3) · suelo@1 · salida s2 (9,4) en 8,4 · botón 7,5',
+      'c2 e2 (13,4) → 12,4 11,4 10,4 9,4 8,4 7,4 → s3 (6,4) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · botón 13,5',
     ]);
     expect(benchmark.storage.units.filter((u) => u.baseLevel !== undefined).map((u) => [u.id, u.baseLevel])).toEqual([
       ['e1', 1],
@@ -83,7 +84,7 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
       expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual([
         'b13 e1:0:1 → s2:0:1 ok 7/14 (cinta)',
         'b9 e1:0:1 → s1:0:1 ok 8/14 (cinta)',
-        'b10 e2:0:1 → s3:0:2 ok 10/14 (cinta)',
+        'b10 e2:0:1 → s3:0:2 ok 9/14 (cinta)',
       ]);
       // Its shortest plan never needs the buttons (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
       expect(run.buttonPresses).toBe(0);

@@ -207,6 +207,8 @@ salida ya no vuelve.
 - **Ids de cajas y zonas**: si no pones `(id)`, se numeran `b1, b2…` y `z1, z2…` en el orden de la leyenda (dentro
   de una entrada, en el orden de sus caracteres; un carácter usado en varias casillas, en orden de lectura; en una
   pila, de abajo arriba). El juego no depende de esos ids; los tiempos guardados dependen del id del **nivel**.
+- **Margen de las cintas** (diseño, no lo comprueba el validador): deja al menos **tres casillas libres** entre una cinta
+  y cada pared; con menos, girar con la caja sale forzado (docs/CONVEYOR.md, decisión CE).
 - **Orden de lectura**: plantas y estanterías se leen fila a fila, de izquierda a derecha.
 - El nivel pasa después por `validateLevel` (las reglas de siempre: colores de cajas = huecos de las zonas, un nivel
   con símbolos no apila y tiene un reparto completo, no empieza resuelto, `limit` suficiente para pilas…). Con

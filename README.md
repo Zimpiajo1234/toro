@@ -252,9 +252,9 @@ o la caja sobre la mesa; de cara a la entrada desde la almohadilla de al lado, l
 pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunca vuelve); si no, un destello apagado y un
 «no» suave, y nada se mueve. Se pasa por encima como por el suelo, pero nunca se deja una caja en ella. En los niveles
 con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
-cintas: la del suelo (de (8,2) a (8,0), con una salida lateral «coral» en (9,1) y el botón en (7,2), justo al lado de la
-entrada) y la que sube (de (13,1) a (6,1), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella;
-su botón, en (13,2)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+cintas: la del suelo (de (8,5) a (8,3), con una salida lateral «coral» en (9,4) y el botón en (7,5), justo al lado de la
+entrada) y la que sube (de (13,4) a (6,4), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella;
+su botón, en (13,5)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
 
 ## Sonidos de la carretilla
 

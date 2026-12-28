@@ -108,11 +108,11 @@ describe('the Benchmark is playable with the real controls', () => {
     expect(out.events.filter((e) => e.type === 'beltBlocked')).toEqual([]);
     // T2: the mint ● is lifted off the floor under that belt's ceiling run.
     expect(picks(out.events).filter((p) => p.boxId === high[0].boxId)).toEqual([expect.objectContaining({ level: 0, fromZoneId: null })]);
-    expect(level.boxes.find((b) => b.id === high[0].boxId)).toMatchObject({ x: 10, z: 1 });
+    expect(level.boxes.find((b) => b.id === high[0].boxId)).toMatchObject({ x: 10, z: 4 });
   });
 });
 
-describe('the Benchmark\'s belt button (H2, docs/CONVEYOR.md; H2b: a pad on the floor; H2c: at (7,2), right beside A)', () => {
+describe('the Benchmark\'s belt button (H2, docs/CONVEYOR.md; H2b: a pad on the floor; H2c: right beside A)', () => {
   it.each([
     ['60 fps', 1 / 60],
     ['20 fps (Game dt clamp)', 1 / 20],
@@ -128,7 +128,7 @@ describe('the Benchmark\'s belt button (H2, docs/CONVEYOR.md; H2b: a pad on the 
     };
     let out: ReturnType<typeof autopilot>;
     try {
-      out = autopilot(level, dt, [{ from: grid.index(8, 3), drop: exit }]);
+      out = autopilot(level, dt, [{ from: grid.index(8, 6), drop: exit }]);
     } finally {
       GameState.prototype.update = update;
     }
@@ -169,7 +169,7 @@ describe('the Benchmark\'s second belt, with a ramp and a ceiling run (T1, docs/
     };
     let out: ReturnType<typeof autopilot>;
     try {
-      out = autopilot(level, dt, [{ from: grid.index(8, 3), drop: grid.positionOfSlot('s3:0:2') }]);
+      out = autopilot(level, dt, [{ from: grid.index(8, 6), drop: grid.positionOfSlot('s3:0:2') }]);
     } finally {
       GameState.prototype.update = update;
     }
@@ -191,7 +191,7 @@ describe('the Benchmark\'s side exit «coral» (H3, docs/CONVEYOR.md)', () => {
   const [cross, diamond] = [at(code('coral', 'cross')), at(code('coral', 'diamond'))];
   const [exit, side] = ['s1:0:1', 's2:0:1'].map((id) => grid.positionOfSlot(id));
   /** The yellow ● in front of A, out of the way first (parked east). */
-  const clear = { from: grid.index(8, 3), drop: grid.index(10, 4) };
+  const clear = { from: grid.index(8, 6), drop: grid.index(10, 7) };
   const deliveredTo = (events: readonly GameEvent[]) => deliveries(events).filter((d) => d.conveyorId === 'c1').map((d) => `${d.slotId} ${d.correct ? 'ok' : 'no'}`);
   /** What the first belt's button brought back (the plan may also park a box up at G and call it down: not looked at). */
   const returned = (events: readonly GameEvent[]) => events.flatMap((e) => (e.type === 'beltButton' && e.conveyorId === 'c1' && e.accepted ? [e.fromSlotId] : []));
@@ -277,14 +277,14 @@ describe('the Benchmark in the live game state', () => {
     const pile = snap.boxes.find((b) => b.color === 'blue' && b.symbol === 'triangle')!;
     // Unload the wrong box (parked east, out of the way), then the trap: blue ▲ off the floor stack onto «azul».
     const opening = [
-      { from: bed, drop: grid.index(10, 4) },
+      { from: bed, drop: grid.index(10, 7) },
       { from: grid.index(pile.cell!.x, pile.cell!.z), drop: bed },
     ];
     const out = autopilot(level, 1 / 60, opening);
     expect(out.note).toBe('');
     expect(out.solved).toBe(true);
     const [unload, trap] = drops(out.events);
-    expect(unload).toMatchObject({ cell: { x: 10, z: 4 }, zoneId: null, correct: false });
+    expect(unload).toMatchObject({ cell: { x: 10, z: 7 }, zoneId: null, correct: false });
     expect(unload).not.toHaveProperty('wrongTarget'); // plain floor is never a target
     expect(trap).toMatchObject({ boxId: pile.id, slotId: azul.id, skin: 'truck', level: 0, zoneId: null, correct: false, recipeLength: 1, wrongTarget: true });
     // It is taken back off the truck later, and ends on its own destiny (the ▲ zone).

@@ -428,6 +428,12 @@ Decisiones de T2 (2026-12-28, al construirlo; para revisar):
   necesita dos casillas libres delante; con 15 no queda ninguna casilla de techo sobre suelo donde trabajar. G en (6,1) y
   no en (7,1): allí tapaba la pista de B desde uno de los giros. A cambio G tapaba el «●» de R desde la cámara por
   defecto, y ese hueco pasa del nivel de abajo al de arriba. El azul ✚ pasa de (6,1), que ahora es G, a (6,3).
+- **CE. Margen de tres casillas** (el usuario, tras probar T2: «los giros son muy forzados cuando pega la cinta a la pared,
+  habria que dejar 3 cuadros de margen»; lo demás, aprobado). Regla para cualquier nivel: **entre una cinta (casillas,
+  entradas, salidas y botón) y cada pared, al menos tres casillas libres**. En el Benchmark las dos cintas bajan tres filas
+  juntas, con el mismo dibujo entre ellas, y el mapa pasa a **17×10**; S se aparta al oeste y las cajas se reparten para que
+  no quede ninguna casilla estrecha. El «●» de R vuelve abajo (G ya no lo tapa) y la casilla (7,4), antes cerrada, se
+  trabaja desde el norte. Lo ata un test (`benchmark.test.ts`); el validador no lo exige: es diseño, no una regla del juego.
 
 ## Las tres piezas
 
@@ -1036,27 +1042,31 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   (4,1); la c2, de D (8,1) a G (1,1), la cruza en (3,1) y pasa por encima de E. Un botón cada una. **4 movimientos**,
   repartos 1, callejones 0. El test lleva una caja por cada cinta a la vez, una por encima de la otra en el cruce, y con una
   caja equivocada al final de cada una comprueba que cada botón devuelve la suya sin mover la otra cinta.
-- **Benchmark** (`especiales/benchmark.level`, docs/RACKS.md), la cinta del suelo («c1»): va de **A (8,2)** a **B (8,0)** por una casilla
-  (8,1), pegada al muro norte; B pide **coral ✚** (exacto), y el coral ✚ (7,7) es su
-  caja. Desde H3, una **salida lateral E (9,1), «coral»**, en lugar de la zona coral de (9,2), para el coral ◆: el coral ✚
-  también encaja allí (trampa: si va primero, se desvía a E, zumba y el botón lo devuelve). El amarillo ● empieza delante de A (8,3): hay que
-  apartarlo antes de usarla. Se quitó la planta de (10,0) (con ella, el informe hallaba callejones); desde H3, la bandeja
-  E deja la esquina noreste en un rincón de una casilla de ancho, donde aún cabe aparcar una caja. Al este de B queda suelo (9,0): la carretilla puede ponerse al lado, pero nunca la engancha. Ni la mesa
+- **Benchmark** (`especiales/benchmark.level`, docs/RACKS.md), la cinta del suelo («c1»): va de **A (8,5)** a **B (8,3)** por una casilla
+  (8,4), a tres casillas del muro norte (decisión CE; hasta T2, pegada a él, tres filas más arriba); B pide **coral ✚** (exacto), y el coral ✚ (8,8) es su
+  caja. Desde H3, una **salida lateral E (9,4), «coral»**, en lugar de la zona coral de (9,2), para el coral ◆: el coral ✚
+  también encaja allí (trampa: si va primero, se desvía a E, zumba y el botón lo devuelve). El amarillo ● empieza delante de A (8,6): hay que
+  apartarlo antes de usarla. Se quitó la planta de (10,0) (con ella, el informe hallaba callejones); desde CE hay suelo
+  libre alrededor de B y de E: la carretilla puede ponerse al lado, pero nunca las engancha. Ni la mesa
   (H1b) ni su base cerrada (H1c) pidieron cambiar el mapa: ocupan las mismas casillas. Su **botón**, una almohadilla
-  (H2b) en **(7,2)**, justo al lado de A, pegada a su barandilla oeste (H2c, decisión AS; en H2b, en (7,3); en H2, la
-  seta en (7,2)): se sube desde (7,3) o (6,2) (hasta T2, también desde (7,1), que ahora queda bajo el techo de la c2), y encima se pulsa con cualquier rumbo, también de cara a A.
+  (H2b) en **(7,5)**, justo al lado de A, pegada a su barandilla oeste (H2c, decisión AS; en H2b, una casilla más al sur; en H2, la
+  seta en este sitio): se sube desde (7,6) o (6,5) (al norte tiene el techo de la c2), y encima se pulsa con cualquier rumbo, también de cara a A.
   `benchmarkPlayable.test.ts`: con el amarillo ● mandado a B primero (una caja equivocada: el «no»), el piloto se sube a
-  la almohadilla (desde (7,3), de cara al norte), pulsa, sale marcha atrás, la recoge de A y termina el nivel en **17**
+  la almohadilla (desde (7,6), de cara al norte), pulsa, sale marcha atrás, la recoge de A y termina el nivel en **17**
   movimientos (los 16 y el envío equivocado), a 60 y 20 fps.
-- **Benchmark, la cinta que sube** («c2», T1; girada en T2, decisión CD): de **D (13,1)** a **G (6,1)**, de este a oeste, por
-  la rampa (12,1)–(11,1) y cuatro casillas de techo, (10,1)–(7,1), en ciruela, con su botón «O» en (13,2), al sur de D; D se
-  carga desde el este, desde (14,1). Cruza la c1 en **(8,1)** y pasa por encima de su salida E, (9,1). G pide **menta ●**
-  (exacto), y el menta ● empieza en el suelo **bajo el techo**, en (10,1): se saca desde (10,2), con la horquilla baja. También
+- **Benchmark, la cinta que sube** («c2», T1; girada en T2, decisión CD; tres filas más al sur desde CE): de **D (13,4)** a **G (6,4)**, de este a oeste, por
+  la rampa (12,4)–(11,4) y cuatro casillas de techo, (10,4)–(7,4), en ciruela, con su botón «O» en (13,5), al sur de D; D se
+  carga desde el este, desde (14,4). Cruza la c1 en **(8,4)** y pasa por encima de su salida E, (9,4). G pide **menta ●**
+  (exacto), y el menta ● empieza en el suelo **bajo el techo**, en (10,4): se saca desde (10,5) o (10,3), con la horquilla baja. También
   encaja en «menta» y en «●»: ahí zumba. El nivel necesita la cinta: G no se alcanza de otro modo. La otra casilla de suelo
-  bajo el techo, (7,1), queda cerrada entre G, la c1 y la almohadilla «o»: no se deja nada en ella (regla 12). (En T1 iba de (11,4) a
+  bajo el techo, (7,4), queda entre G, la c1 y la almohadilla «o» y se trabaja desde el norte, (7,3) (hasta CE estaba cerrada: regla 12). (En T1 iba de (11,4) a
   (11,0), de sur a norte, con una sola casilla de techo.)
   `benchmarkPlayable.test.ts`: con el amarillo ● mandado a G primero, «O» lo baja por la rampa sin que la primera cinta se
   mueva, y el piloto termina en 17 movimientos, a 60 y 20 fps.
+- **Medido** (2026-12-28, con el margen, decisión CE; 17×10): movimientos **16** (exacto), extra 2, bloqueos 5, trampas 15,
+  ambiguas 13, repartos 1, callejones 0 (60); cambian **estrechas 7 → 0** y **libre 83 → 86 %** (`dificultad:` solo en
+  `libre<=88`). El amarillo ■ y el menta ▲ se aparcan en (16,9). El piloto: **17782** frames a 60 fps y **6433** a 20, y la
+  marcha atrás baja de 3286 / 1077 a **1291 / 422**: ya no maniobra en pasillos.
 - **Medido** (2026-12-28, T2; 16×9): movimientos **16** (exacto), obligadas 14, extra 2, bloqueos 5, trampas 15, ambiguas 13,
   repartos 1, callejones 0 (60), huecos 12, camion 4, cinta 2 (7 casillas: 1 de suelo, 2 de rampa y 4 de techo); cambian
   **libre 78 → 83 %** y **estrechas 3 → 7** (el pasillo de una casilla que queda detrás de la c2). `dificultad:` cambia solo en

@@ -546,6 +546,12 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   - `autopilot60` / `autopilot20`: **19962 / 7164** frames (antes 15897 / 5812) y **3286 / 1077** marcha atrás (antes 1792 /
     587), por los trayectos más largos; **16** pulsaciones de F / V (antes 17: dos más en `rack`, por el «●» arriba, y tres
     menos en `beltIn`, donde ya no se aparca).
+- **Regenerada con el margen** (decisión CE de docs/CONVEYOR.md, 2026-12-28: el usuario pidió tres casillas entre las cintas
+  y las paredes; el mapa a 17×10). Todas las diferencias son del Benchmark y salen del mapa: `storage`, las dos cintas tres
+  filas más al sur, S en (2,6) y el «●» de `r1` de vuelta en `r1:1:0`; `metrics`, estrechas **7 → 0** y libre **83 → 86 %**;
+  `solver`, 16 movimientos exactos, con el amarillo ■ y el menta ▲ aparcados en (16,9); `autopilot60` / `autopilot20`,
+  **17782 / 6433** frames, **1291 / 422** marcha atrás (antes 3286 / 1077) y **14** pulsaciones de F / V (dos menos en
+  `rack`, por el «●» abajo).
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
   una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 16 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización
