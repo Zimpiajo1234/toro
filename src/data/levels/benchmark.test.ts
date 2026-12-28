@@ -15,8 +15,6 @@ import {
   POS_STACK,
   boxCode,
   canLift,
-  carrySearch,
-  deadEndCorridors,
   deadEnds,
   lift,
   lockedAt,
@@ -126,7 +124,7 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     }
   });
 
-  it('has two racks of 3 slots per column, one front toward the default camera and one back to it, a wooden shelf one cell past an end', () => {
+  it('has two racks of 3 slots per column, one front toward the default camera and one back to it, the cell past each end free; no wooden shelf, no loose plant', () => {
     const fronts = storageOf(level).filter(isFrontUnit);
     // Loaded from the front: the two racks and the conveyor belts' inputs (docs/CONVEYOR.md: a slot on their table, at
     // level 1).
@@ -136,14 +134,23 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     // The default camera sits toward +x / +z: a front facing south or east looks at it, north or west turns its back.
     const toCamera = (facing: string) => facing === 'south' || facing === 'east';
     expect(racks.map((r) => toCamera(r.access.facing)).sort()).toEqual([false, true]);
-    const shelfAt = (x: number, z: number) => level.shelves.some((s) => x >= s.x && x < s.x + s.w && z >= s.z && z < s.z + s.d);
+    // The user asked for a clear floor (2026-12-28): no wooden shelf, and only the two plants beside the dock door.
+    expect(level.shelves).toEqual([]);
+    expect(level.decor.plants).toMatchObject([
+      { x: 0, z: 0 },
+      { x: 3, z: 0 },
+    ]);
     for (const rack of racks) {
       const along = runsAlongX(rack.access.facing) ? [1, 0] : [0, 1];
       const ends = [cellOf(rack, 0), cellOf(rack, rack.w - 1)];
-      // The cell right past each end stays free so the end-panel cues show (docs/RACKS.md); the wooden shelf comes next.
-      expect(shelfAt(ends[0].x - along[0], ends[0].z - along[1]), rack.id).toBe(false);
-      expect(shelfAt(ends[1].x + along[0], ends[1].z + along[1]), rack.id).toBe(false);
-      expect(shelfAt(ends[0].x - 2 * along[0], ends[0].z - 2 * along[1]) || shelfAt(ends[1].x + 2 * along[0], ends[1].z + 2 * along[1]), rack.id).toBe(true);
+      // The cell right past each end stays free so the end-panel cues show (docs/RACKS.md), but for the plant beside the
+      // door west of the north rack.
+      const past = [
+        { x: ends[0].x - along[0], z: ends[0].z - along[1] },
+        { x: ends[1].x + along[0], z: ends[1].z + along[1] },
+      ];
+      const plant = (p: { x: number; z: number }) => level.decor.plants.some((q) => q.x === p.x && q.z === p.z);
+      expect(past.filter((p) => grid.solid[cell(p)] === 1).every(plant), rack.id).toBe(true);
     }
   });
 
@@ -347,7 +354,7 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(source.notes.length).toBeGreaterThanOrEqual(4);
   });
 
-  it('starts with a trap, a box in a wrong slot, a box parked high, a floor stack, a box deep in a 1-cell corridor and a wrong truck load', () => {
+  it('starts with a trap, a box in a wrong slot, a box parked high, a floor stack and a wrong truck load', () => {
     const destinies = levelDestinies(level)!;
     const slotOf = (b: LevelData['boxes'][number]) => slots.findIndex((s) => s.cell.x === b.x && s.cell.z === b.z && s.level === b.level);
     const racked = level.boxes
@@ -364,10 +371,6 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     // A floor stack to undo.
     const floor = level.boxes.filter((b) => !isStored(b));
     expect(floor.some((b, i) => floor.findIndex((o) => o.x === b.x && o.z === b.z) !== i)).toBe(true);
-    // A box on the deepest cell of a dead-end corridor one cell wide.
-    const corridors = deadEndCorridors(grid);
-    const deep = floor.find((b) => corridors.some((c) => c[0] === cell(b) && c.length >= 2));
-    expect(deep).toBeDefined();
     // Loaded on the truck at the start, on a level that is not its destiny: its destiny is the level above it, in the
     // same column (it has to come off, and back on top of the locked box that goes under it).
     const loaded = level.boxes.filter((b) => grid.kind[grid.posOf(b.x, b.z, b.level)] === POS_STACK);
@@ -376,21 +379,6 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     const ref = slotOf(box);
     expect(sameKind(destinies.slots[ref]!, sortableOf(box))).toBe(false);
     expect(sameKind(destinies.slots[ref + 1]!, sortableOf(box))).toBe(true);
-  });
-
-  it('the corridor box only comes out in reverse: without the reverse gear it cannot be carried anywhere', () => {
-    const corridors = deadEndCorridors(grid);
-    const deep = level.boxes.find((b) => !isStored(b) && corridors.some((c) => c[0] === cell(b)))!;
-    const from = cell(deep);
-    const drops = (g: LevelGrid) => {
-      const stacks = stacksOf(g, level);
-      const occupancy = occupancyOf(g, stacks);
-      const region = reachableFrom(g, occupancy, cell(level.forklift));
-      occupancy[from] = -1;
-      return [...carrySearch(g, occupancy, lift(stacks, from), pickupStarts(g, region, from)).drops.keys()].filter((d) => d !== from);
-    };
-    expect(drops(new LevelGrid(level, { reverse: false }))).toEqual([]);
-    expect(drops(grid).length).toBeGreaterThan(10);
   });
 
   it('no zone, floor box or the forklift starts hidden from the default camera behind a shelf, rack, plant or stack; the button pad only behind A\'s table', () => {

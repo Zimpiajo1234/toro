@@ -528,6 +528,12 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   - `autopilot60` / `autopilot20`: **17076 / 6194** frames (antes 15510 / 5642) y **2661 / 873** marcha atrás (antes 2540 /
     834); **14** pulsaciones de F / V (antes 12: dos más, en la entrada nueva); en el registro, «b10 9,3@0 → e2:0:1» y
     «b10 e2:0:1 → s3:0:2 ok 6/14 (cinta)». `buttonPresses: 0`, igual.
+- **Regenerada sin obstáculos** (2026-12-28: el usuario pidió despejar el Benchmark; fuera las estanterías de madera y la
+  planta suelta). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte igual) y salen
+  del mapa: `metrics` estrechas **8 → 3** y libre **70 → 78 %**; `solver`, el mismo plan, con el amarillo ■ aparcado en
+  `e2:0:1` y no en (11,8), y otras casillas finales en dos jugadas; `autopilot60` / `autopilot20`, **15897 / 5812** frames,
+  **1792 / 587** marcha atrás y **17** pulsaciones de F / V (tres más en `beltIn`, por ese aparcamiento). `storage`,
+  `targets` y `start`, iguales.
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
   una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 16 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización

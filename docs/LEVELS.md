@@ -285,7 +285,7 @@ archivo vive en `src/data` y no junto a los niveles porque todo `*.json` de `src
   juego real es algo más permisivo, así que terminar en menos es posible y también cuenta como «mínimo»). Si el
   presupuesto se agota, `"exact": false` y `moves` es solo una cota inferior demostrada: el HUD y la tarjeta la
   enseñan como "mín. ≥ 10", u omiten el mínimo si `moves.showLowerBound` es `false` en `gameConfig.json`. Para
-  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 15).
+  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 16).
 - **Comprobarlo:** `npm run levels -- --minimos --check` solo dice si el archivo está al día (código de salida 1 si
   no); `npm test` lo recalcula (`src/data/levels/minimums.test.ts`) y falla con «run `npm run levels -- --minimos`»
   cuando un nivel (o el solver) cambió y el archivo se quedó atrás. No se edita a mano.

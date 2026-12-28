@@ -200,12 +200,12 @@ Su fila dice `sound: 'metal'`:
   cintas transportadoras (docs/CONVEYOR.md): 14 cajas, 14 objetivos (2 zonas + 6 huecos con pista + 3 niveles de camión con
   pista + las dos salidas de la cinta del suelo y la salida en alto de la que sube), un solo reparto.
 - Sus estanterías: **R** (frente sur, contra el muro norte, mira a la cámara) y **S** (frente norte, en medio, le da la
-  espalda: sus pistas se leen por detrás o girando con Q / E, y se carga rodeándola), de 2 columnas de 3 huecos, con una
-  estantería de madera a una casilla de cada una para comparar. La trampa (el menta ◆ en el hueco «menta», que es del
+  espalda: sus pistas se leen por detrás o girando con Q / E, y se carga rodeándola), de 2 columnas de 3 huecos. Las
+  estanterías de madera que había al lado para comparar se quitaron (2026-12-28, a petición del usuario). La trampa (el menta ◆ en el hueco «menta», que es del
   «◆» de encima), el hueco equivocado (el menta ▲ en el «◆»: se cambian aparcando uno en el hueco libre de arriba) y un
   coral ◆ aparcado arriba en S.
-- Medido (`npm run levels -- benchmark`, 2026-12-28, con la segunda cinta, T1): movimientos 16 (exacto), extra 2, bloqueos 5,
-  trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 8, libre 70 %, ambiguas 13, callejones 0 en 60 estados;
+- Medido (`npm run levels -- benchmark`, 2026-12-28, sin obstáculos): movimientos 16 (exacto), extra 2, bloqueos 5,
+  trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 3 (8 con ellos), libre 78 % (70 % con ellos), ambiguas 13, callejones 0 en 60 estados;
   sus 9 objetivos `dificultad:` se cumplen. Mínimo del contador de movimientos: 16 (`levelMinimums.json`).
 - Antes de ella (2026-12-28, con la cinta del suelo, su botón y su salida lateral): movimientos 15 (exacto), extra 2,
   bloqueos 5, trampas 13, repartos 1, huecos 12 (6 con pista, 6 libres), camión 4 (3 con pista, 1 libre), cinta 1 (1

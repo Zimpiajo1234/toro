@@ -944,7 +944,7 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   abajo: nunca dentro de la banda, nunca a más de 4 mm, sin saltos. `render/storage/conveyorCeiling.test.ts` mira el dibujo:
   nada bajo el techo, la panza por encima de 1,42, las juntas, las rayas, las varillas, el encuadre y los fantasmas.
 - **Benchmark** (`especiales/benchmark.level`, docs/RACKS.md), la cinta del suelo («c1»): va de **A (8,2)** a **B (8,0)** por una casilla
-  (8,1), pegada al muro norte junto a la estantería de madera; B pide **coral ✚** (exacto), y el coral ✚ (7,7) es su
+  (8,1), pegada al muro norte; B pide **coral ✚** (exacto), y el coral ✚ (7,7) es su
   caja. Desde H3, una **salida lateral E (9,1), «coral»**, en lugar de la zona coral de (9,2), para el coral ◆: el coral ✚
   también encaja allí (trampa: si va primero, se desvía a E, zumba y el botón lo devuelve). El amarillo ● empieza delante de A (8,3): hay que
   apartarlo antes de usarla. Se quitó la planta de (10,0) (con ella, el informe hallaba callejones); desde H3, la bandeja
@@ -960,6 +960,12 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   empieza en (9,3). También encaja en «menta» y en «●»: ahí zumba. El nivel necesita la cinta: G no se alcanza de otro modo.
   `benchmarkPlayable.test.ts`: con el amarillo ● mandado a G primero, «O» lo baja por la rampa sin que la primera cinta se
   mueva, y el piloto termina en 17 movimientos, a 60 y 20 fps.
+- **Medido** (2026-12-28, sin obstáculos: el usuario pidió «limpia los obstáculos en benchmark»; fuera las estanterías de
+  madera y la planta suelta de (0,8), se quedan las dos plantas de la puerta): movimientos **16** (exacto), extra 2,
+  bloqueos 5, trampas 15, ambiguas 13, repartos 1, callejones 0 (60), y cambian **libre 70 % → 78 %** y **estrechas 8 →
+  3**. `dificultad:` cambia solo en `libre<=80`. El plan, el mismo, salvo que el amarillo ■ se aparca en la entrada D
+  (con G llena) y no en la esquina. El piloto: **15897** frames a 60 fps y **5812** a 20, **1792 / 587** marcha atrás, 17
+  pulsaciones de F / V (7 + 1 + 9) y 0 de los botones.
 - **Medido** (2026-12-28, T1): movimientos **15 → 16** (exacto), obligadas 13 → 14, extra 2, bloqueos 5, trampas 13 → 15,
   ambiguas 12 → 13, repartos 1, callejones 0 (60), huecos 12, camion 4, cinta 1 → 2; **libre 74 % → 70 %** (la columna
   nueva se la quedan la cinta y el pasillo del lavanda ✚) y **estrechas 11 → 8**. `dificultad:` cambia solo en

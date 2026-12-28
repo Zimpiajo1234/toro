@@ -12,7 +12,9 @@
  * (7,3): floor again for the metrics, a cell the autopilot never picks or drops from) and H2c (the pad back at (7,2),
  * right beside the input: off the autopilot's work cells, so its routes are H1c's again) and H3 (its coral floor zone
  * became the belt's side exit: one zone less, one exit more, the coral ◆ sent down the belt) and T1 (a second belt in the
- * Benchmark, with a ramp and a high exit, its mint ● box and target, one column more: one move more).
+ * Benchmark, with a ramp and a high exit, its mint ● box and target, one column more: one move more) and the user's clearing of
+ * the Benchmark (2026-12-28: its wooden shelves and the loose plant gone, the same plan parking the yellow ■ on the second
+ * belt's input instead of the corner).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -73,10 +75,11 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     ]);
     for (const run of [benchmark.autopilot60, benchmark.autopilot20]) {
       // The ride counts no move: the counter is the box moves driven; at a belt's input F once up to its slot and, once
-      // backed out of it, V once down (H1c), for each of their three boxes.
+      // backed out of it, V once down (H1c), for each of their three boxes; and F, V and F again for the yellow ■ the
+      // plan parks on the second belt's input (its exit full by then).
       expect(run).toMatchObject({ solved: true, moves: 16, counter: 16 });
       expect(run.forkStepsAt.truck).toBeGreaterThan(0);
-      expect(run.forkStepsAt.beltIn).toBe(6);
+      expect(run.forkStepsAt.beltIn).toBe(9);
       expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual([
         'b10 e2:0:1 → s3:0:2 ok 6/14 (cinta)',
         'b13 e1:0:1 → s2:0:1 ok 8/14 (cinta)',

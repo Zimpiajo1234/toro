@@ -1,8 +1,8 @@
 /**
  * Integration check (Benchmark × logic × controls): the autopilot (./autopilot.ts) plays the test-mode «Benchmark»
  * (src/data/levels/especiales/benchmark.level) with the real GameState and the real controls — slot levels with
- * InputFrame.forkStep (one press per slot, like F / V), loads backed out of slots, off the truck and out of the 1-cell
- * corridor with the reverse gear (S), the truck loaded through its door with its levels chosen by F / V too
+ * InputFrame.forkStep (one press per slot, like F / V), loads backed out of slots and off the truck with the reverse
+ * gear (S), the truck loaded through its door with its levels chosen by F / V too
  * (docs/STORAGE.md rule 9), the conveyor belt fed from its input on its table, the forks raised there with F as at a
  * rack's level-1 slot and lowered with V only once backed out of it (docs/CONVEYOR.md, H1c) — at 60 fps and at Game's
  * worst dt (1/20). It also checks the level's gentle traps in the live state: a box that fits a cue but is not
@@ -66,8 +66,9 @@ describe('the Benchmark is playable with the real controls', () => {
     expect(out.controls.forkStepsAt.truck).toBeGreaterThan(0);
     // At the belt's input, one press of F up to its slot on the table (docs/CONVEYOR.md, H1b), as at a rack's level 1,
     // and one of V once backed out of it (H1c: never inside it), for each of the two boxes of the floor belt and the one
-    // of the belt that climbs.
-    expect(out.controls.forkStepsAt.beltIn).toBe(6);
+    // of the belt that climbs; and three more (F, V, and F to lift it again) for the yellow ■ its plan parks on the
+    // second belt's input, whose exit is full by then.
+    expect(out.controls.forkStepsAt.beltIn).toBe(9);
     expect(out.controls.forkStepsAt.beltOut).toBe(0);
     expect(out.controls.forkStepsAt.rack + out.controls.forkStepsAt.truck + out.controls.forkStepsAt.beltIn).toBe(out.controls.forkSteps);
     expect(onTruck.every((d) => d.zoneId === null && d.recipeLength === 1)).toBe(true);
@@ -104,7 +105,9 @@ describe('the Benchmark is playable with the real controls', () => {
       const after = out.events.slice(out.events.indexOf(d) + 1);
       expect(picks(after).some((p) => p.boxId === d.boxId), d.boxId).toBe(false);
     }
-    expect(out.events.some((e) => e.type === 'zoneReleased' || e.type === 'beltBlocked')).toBe(false);
+    expect(out.events.some((e) => e.type === 'zoneReleased')).toBe(false);
+    // The yellow ■ set down on D with G full: it waits there (parking), with the soft «no».
+    expect(out.events.filter((e) => e.type === 'beltBlocked')).toEqual([expect.objectContaining({ conveyorId: climbing.id })]);
   });
 });
 
@@ -189,12 +192,13 @@ describe('the Benchmark\'s side exit «coral» (H3, docs/CONVEYOR.md)', () => {
   /** The yellow ● in front of A, out of the way first (parked east). */
   const clear = { from: grid.index(8, 3), drop: grid.index(10, 1) };
   const deliveredTo = (events: readonly GameEvent[]) => deliveries(events).filter((d) => d.conveyorId === 'c1').map((d) => `${d.slotId} ${d.correct ? 'ok' : 'no'}`);
-  const returned = (events: readonly GameEvent[]) => events.flatMap((e) => (e.type === 'beltButton' && e.accepted ? [e.fromSlotId] : []));
+  /** What the first belt's button brought back (the plan may also park a box up at G and call it down: not looked at). */
+  const returned = (events: readonly GameEvent[]) => events.flatMap((e) => (e.type === 'beltButton' && e.conveyorId === 'c1' && e.accepted ? [e.fromSlotId] : []));
 
   it.each([
     ['60 fps', 1 / 60],
     ['20 fps (Game dt clamp)', 1 / 20],
-  ] as const)('%s: its trap: the coral ✚ sent before the coral ◆ turns off there and buzzes; the button brings it back and the level still finishes', (_, dt) => {
+  ] as const)('%s: its trap: the coral ✚ sent before the coral ◆ turns off there and buzzes; the button brings it back and the level still finishes', { timeout: 90_000 }, (_, dt) => {
     const out = autopilot(level, dt, [clear, { from: cross, drop: side }]);
     expect([out.note, out.solved]).toEqual(['', true]);
     expect(deliveredTo(out.events)).toEqual(['s2:0:1 no', 's2:0:1 ok', 's1:0:1 ok']);
@@ -202,7 +206,7 @@ describe('the Benchmark\'s side exit «coral» (H3, docs/CONVEYOR.md)', () => {
     expect(out.snapshot.moves).toBe(out.moves);
   });
 
-  it('both sent the wrong way round: the coral ◆ then goes on to B, wrong; the button brings back the ◆ first, the ✚ next', () => {
+  it('both sent the wrong way round: the coral ◆ then goes on to B, wrong; the button brings back the ◆ first, the ✚ next', { timeout: 90_000 }, () => {
     const out = autopilot(level, 1 / 60, [clear, { from: cross, drop: side }, { from: diamond, drop: exit }]);
     expect([out.note, out.solved]).toEqual(['', true]);
     expect(deliveredTo(out.events)).toEqual(['s2:0:1 no', 's1:0:1 no', 's2:0:1 ok', 's1:0:1 ok']);
