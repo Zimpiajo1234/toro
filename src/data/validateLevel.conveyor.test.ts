@@ -398,6 +398,27 @@ describe('validateLevel: belts with a ramp and a ceiling run (T1)', () => {
     expect(fails(start)).not.toBeNull();
   });
 
+  it('no floor belt crosses under a high side exit (T3)', () => {
+    const under = (z: number) => {
+      const raw = crossing(
+        [
+          { skin: 'beltIn', x: 1, z, access: { kind: 'front', facing: 'west' }, columns: [[null]] },
+          { skin: 'beltOut', x: 6, z, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'coral' }]] },
+        ],
+        [2, 3, 4, 5].map((x) => ({ x, z })),
+        false,
+      );
+      // Off the climbing belt's first ceiling cell, (3,2), to the east.
+      units(raw).push({ skin: 'beltOut', x: 4, z: 2, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'lavender' }]] });
+      belt(raw).exits = ['s3'];
+      (raw.boxes as Raw[]).push({ id: 'b4', color: 'lavender', symbol: 'square', x: 5, z: 5 });
+      return fails(raw);
+    };
+    // Past it, under the plain run, it does.
+    expect(under(1)).toBeNull();
+    expect(under(2)).toMatch(/overlaps another obstacle at 4,2$/);
+  });
+
   /** The belt of climbing() north along x = 3, and a floor belt over `floor` cells, whichever comes first in the list. */
   function crossing(ends: [Raw, Raw], floor: { x: number; z: number }[], floorFirst: boolean): Raw {
     const raw = climbing([R, R, T, T]);

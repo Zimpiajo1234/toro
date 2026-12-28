@@ -16,7 +16,7 @@ import { formatLevel, parseLevel, renderLevel } from '../data/asciiLevel';
 import { formatRange, formatTarget } from '../data/difficulty';
 import { LEVEL_SOURCES, SPECIAL_LEVEL_SOURCES } from '../data/levels';
 import { DEAD_END_STATES, checkLevelTargets } from '../data/levels/metrics';
-import { LevelGrid, deadEnds, minMoves, routeOf, stacksOf } from '../data/levels/solver';
+import { LevelGrid, deadEnds, minMoves, movedStacks, routeOf, stacksOf } from '../data/levels/solver';
 import { validateLevel } from '../data/validateLevel';
 import { GameState } from '../logic/GameState';
 import { boxDims } from '../render/dims';
@@ -103,18 +103,26 @@ describe('the high side exit fixture (pruebas/cinta-salida-alta.level)', () => {
     expect(out.snapshot.moves).toBe(out.moves);
   });
 
-  it('each box sent first goes where the solver says, in the game too', () => {
+  it('every box goes where the solver says, in the game too: the first one sent, or once the azul ▲ is in G', () => {
     const input = grid.positionOfSlot('e1:0:1');
-    const stacks = stacksOf(grid, level);
-    const routes = { b1: 's3:0:2', b2: 's3:0:2', b3: 's2:0:1', b4: 's2:0:1' };
-    for (const [id, slotId] of Object.entries(routes)) {
-      const exit = grid.positionOfSlot(slotId);
+    const slotOf = new Map([[G, 's3:0:2'], [B, 's1:0:2'], [grid.positionOfSlot('s2:0:1'), 's2:0:1']]);
+    const start = stacksOf(grid, level);
+    // The azul ones stand at both sides of the way to A: no other box gets there before one of them is gone.
+    const first: Parameters<typeof autopilot>[2] = [{ from: at('b2'), drop: G }];
+    const cases = [
+      { id: 'b1', opening: [], slot: 's3:0:2' },
+      { id: 'b2', opening: [], slot: 's3:0:2' },
+      { id: 'b1', opening: first, slot: 's1:0:2' },
+      { id: 'b3', opening: first, slot: 's2:0:1' },
+      { id: 'b4', opening: first, slot: 's2:0:1' },
+    ];
+    for (const { id, opening, slot } of cases) {
       const pos = at(id);
-      const lifted = stacks.map((s, i) => (i === pos ? '' : s));
-      expect(routeOf(grid, lifted, input, stacks[pos]), id).toBe(exit);
-      if (id === 'b4') continue; // No way out for it at the start: the others stand where its load would turn.
-      const rides = delivered(autopilot(level, 1 / 20, [{ from: pos, drop: exit }]).events);
-      expect(rides.find((d) => d.startsWith(id))!.split(' ')[1], id).toBe(slotId);
+      const stacks = opening.reduce((now, move) => movedStacks(grid, now, move.from, move.drop), start);
+      const exit = routeOf(grid, stacks, input, stacks[pos]);
+      expect(slotOf.get(exit), id).toBe(slot);
+      const sent = delivered(autopilot(level, 1 / 20, [...opening, { from: pos, drop: exit }]).events)[opening.length];
+      expect(sent.split(' ').slice(0, 2), `${id} after ${opening.length}`).toEqual([id, slot]);
     }
   });
 
@@ -140,8 +148,7 @@ describe('the high side exit fixture (pruebas/cinta-salida-alta.level)', () => {
     expect(new Set(points.map((x) => x.tag)).size).toBe(4);
     view.dispose();
     const { size, height, bevel } = boxDims(GAME_CONFIG);
-    /** The box's body up from its bevel, a little in from its sides (its corners are round). */
-    const half = size / 2 - 0.02;
+    const half = size / 2 - 0.002;
     const inverse = new Matrix4();
     const p = new Vector3();
     let rides = 0;
@@ -159,7 +166,12 @@ describe('the high side exit fixture (pruebas/cinta-salida-alta.level)', () => {
       for (const { at: q, tag } of points) {
         if (Math.abs(q.x - box.pos.x) > 0.7 || Math.abs(q.z - box.pos.z) > 0.7) continue;
         p.copy(q).applyMatrix4(inverse);
-        if (Math.abs(p.x) < half && Math.abs(p.z) < half && p.y > bevel && p.y < height)
+        if (p.y < 0.004 || p.y > height) continue;
+        // Its rounded base is narrower the lower down; its upright edges are as round.
+        const reach = half - (p.y < bevel ? bevel - Math.sqrt(bevel ** 2 - (bevel - p.y) ** 2) : 0);
+        const core = half - bevel;
+        const [ox, oz] = [Math.max(0, Math.abs(p.x) - core), Math.max(0, Math.abs(p.z) - core)];
+        if (Math.hypot(ox, oz) < reach - core)
           expect.fail(`${tag} inside ${box.id} at ${box.pos.x.toFixed(3)},${y.toFixed(3)},${box.pos.z.toFixed(3)}: ${p.toArray().map((v) => v.toFixed(3)).join()}`);
       }
     });
