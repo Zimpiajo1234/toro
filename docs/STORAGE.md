@@ -5,7 +5,10 @@ almacenaje: un solo modelo en los datos del nivel (`LevelData.storage`), un solo
 métricas, el piloto y el render, y las mismas reglas en toda unidad (la horquilla por teclas, los niveles «libre»). Este
 documento es la referencia: el modelo, sus reglas, los contratos por capa, cómo añadir un aspecto y la red de
 seguridad. Lo propio de cada aspecto (dibujo, medidas, detalles de su acceso, el Benchmark) está en docs/RACKS.md
-(estanterías almacenables) y docs/DOCKS.md (muelles de carga).
+(estanterías almacenables), docs/DOCKS.md (muelles de carga) y docs/CONVEYOR.md (la cinta transportadora: sus dos
+puntas son los aspectos `beltIn` y `beltOut`, este también el de sus salidas laterales, con el acceso nuevo `belt`, el primer aspecto añadido sobre el modelo
+común, y desde H1b las primeras unidades con **nivel base**: sus huecos sobre la mesa de su cinta, a nivel 1; desde
+H1c, macizas por debajo para la horquilla).
 
 Ojo con el nombre: `src/storage/` es el progreso guardado (ProgressStore), nada que ver con esto. El almacenaje vive en
 `src/core/storage.ts` (sobre la geometría de sus accesos: `core/racks.ts` y `core/docks.ts`), `src/logic/storageAccess.ts`
@@ -40,46 +43,56 @@ Decisiones (2026-09-30):
 
 ```ts
 // core/types.ts. LevelData.storage?: LevelStorage[] (ausente sin almacenaje; su orden: regla 12).
-type StorageSkin = 'rack' | 'truck';                // el aspecto: dibujo + propiedades declaradas
+type StorageSkin = 'rack' | 'truck' | 'beltIn' | 'beltOut';   // el aspecto: dibujo + propiedades declaradas
 type StorageSupport = 'shelves' | 'stack';          // baldas: cada nivel aparte · pila: de abajo arriba
 type StorageAccess =
-  | { kind: 'front'; facing: Facing }               // estantería: desde la casilla de delante; su celda, sólida
-  | { kind: 'door'; wall: WallSide };               // camión: desde su casilla de puerta; su celda, tras el muro
+  | { kind: 'front'; facing: Facing }               // estantería, entrada de cinta: desde la casilla de delante; su celda, sólida
+  | { kind: 'door'; wall: WallSide }                // camión: desde su casilla de puerta; su celda, tras el muro
+  | { kind: 'belt'; facing: Facing };               // salida de cinta: la carretilla nunca; la llena su cinta (docs/CONVEYOR.md)
 interface LevelStorage {
-  id: string;                                       // r1, r2… / t1, t2… (idPrefix + nº dentro de su aspecto)
+  id: string;                                       // r1… / t1… / e1… / s1… (idPrefix + nº dentro de su aspecto)
   skin: StorageSkin;
   x: number; z: number;                             // primera casilla: de la estantería / primera de puerta
   w: number;                                        // columnas, una por casilla
   access: StorageAccess;
   columns: (ZoneCriteria | null)[][];               // por columna, de abajo arriba; null = «libre» (nunca `{}`)
+  baseLevel?: number;                               // el nivel de su primer hueco («Nivel base»); sin él, 0: el suelo
 }
-type FrontUnit; type DoorUnit;                      // una unidad de ese acceso (isFrontUnit / isDoorUnit)
+type FrontUnit; type DoorUnit; type BeltUnit;       // una unidad de ese acceso (isFrontUnit / isDoorUnit / isBeltUnit)
 
 // core/storage.ts: una fila por aspecto en cada tabla; el tipo exige las dos.
 const STORAGE_SKINS = {
-  rack:  { support: 'shelves', maxLevels: 3, maxColumns: Infinity, access: 'front', idPrefix: 'r',
-           chars: 'RSTUVWXYZKLMNO', fillToMax: false, sound: 'metal' },
-  truck: { support: 'stack', maxLevels: 2, maxColumns: 3, access: 'door', idPrefix: 't',
-           chars: 'TCUVWXYZKLMNO', fillToMax: true, sound: 'wood' },
+  rack:    { support: 'shelves', maxLevels: 3, maxColumns: Infinity, access: 'front', idPrefix: 'r',
+             chars: 'RSTUVWXYZKLMNO', fillToMax: false, sound: 'metal' },
+  truck:   { support: 'stack', maxLevels: 2, maxColumns: 3, access: 'door', idPrefix: 't',
+             chars: 'TCUVWXYZKLMNO', fillToMax: true, sound: 'wood' },
+  beltIn:  { support: 'shelves', maxLevels: 1, maxColumns: 1, access: 'front', idPrefix: 'e',
+             chars: 'ADFJ', fillToMax: false, sound: 'belt' },
+  beltOut: { support: 'shelves', maxLevels: 1, maxColumns: 1, access: 'belt', idPrefix: 's',
+             chars: 'BEGK', fillToMax: false, sound: 'belt' },
 };
-const STORAGE_SKIN_ORDER = Object.keys(STORAGE_SKINS);   // ['rack', 'truck']: el orden de la regla 12
+const STORAGE_SKIN_ORDER = Object.keys(STORAGE_SKINS);   // ['rack', 'truck', 'beltIn', 'beltOut']: la regla 12
 const STORAGE_WORDS = {                                   // cómo lo nombran los textos
-  rack:  { name: 'estantería', the: 'la estantería', …, level: 'hueco', en: { list: 'racks', one: 'rack', … } },
-  truck: { name: 'camión', the: 'el camión', …, level: 'nivel', en: { list: 'trucks', one: 'truck', … } },
+  rack:    { name: 'estantería', the: 'la estantería', …, level: 'hueco', en: { list: 'racks', one: 'rack', … } },
+  truck:   { name: 'camión', the: 'el camión', …, level: 'nivel', en: { list: 'trucks', one: 'truck', … } },
+  beltIn:  { name: 'cinta entrada', the: 'la entrada de la cinta', …, en: { list: 'beltInputs', one: 'belt input', … } },
+  beltOut: { name: 'cinta final', the: 'la salida final de la cinta', …, en: { list: 'beltExits', one: 'belt exit', … } },
 };
+// Las cintas en sí: LevelData.conveyors (docs/CONVEYOR.md), que enlaza una entrada y sus salidas por id.
 // fillToMax: cada columna se completa con «libre» hasta min(maxLevels, limit) (validateLevel; la forma canónica no
 // escribe esos «libre» sin caja). chars: las letras que reparte la forma canónica. sound: el de dejar y coger.
 // La geometría, una para todos: facingOf(unit), cellOf(unit, col), frontOf(unit, col), slotIdOf(unitId, col, nivel),
-// sobre la de cada acceso (core/racks: rackCellOf, frontCellOf, inwardHeading, columnFrame; core/docks: truckCellOf,
-// truckFrontOf, dockRailsOf; core/types: TRUCK_FACING); y, aplanadas en el orden de la regla 12:
-interface StorageColumnRef { unit; unitIndex; column; cell; front; facing; cues; firstSlot }   // storageColumnsOf
-interface StorageSlotRef { id; unit; unitIndex; column; level; cell; front; facing; cue }       // storageSlotsOf
+// baseLevelOf(unit), sobre la de cada acceso (core/racks: rackCellOf, frontCellOf, inwardHeading, columnFrame;
+// core/docks: truckCellOf, truckFrontOf, dockRailsOf; core/types: TRUCK_FACING); y, aplanadas en el orden de la regla 12:
+interface StorageColumnRef { unit; unitIndex; column; cell; front; facing; cues; baseLevel; firstSlot }   // storageColumnsOf
+interface StorageSlotRef { id; unit; unitIndex; column; level; cell; front; facing; cue }                  // storageSlotsOf
+// level = baseLevel + su sitio en la columna; id = slotIdOf(unidad, columna, level).
 
 // core/types.ts: snapshot.storageSlots, unidad a unidad, columna a columna, de abajo arriba.
 interface StorageSlotState {
   id: string;                     // `${unitId}:${column}:${level}` (slotIdOf, el mismo para todos los aspectos)
   unitId: string; skin: StorageSkin;
-  column: number; level: number;  // level 0 = la balda de abajo / la plataforma
+  column: number; level: number;  // level 0 = la balda de abajo / la plataforma (desde el nivel base de su unidad)
   cell: CellPos;                  // su celda: la de la estantería (dentro) o la de la caja del camión (fuera del mapa)
   front: CellPos;                 // desde dónde se carga: el frente / la casilla de puerta
   facing: Facing;                 // el lado desde el que se carga (TRUCK_FACING[wall] en el camión)
@@ -95,8 +108,9 @@ interface StorageSlotState {
 // nivel).
 // hint.storage: la columna donde trabaja y el nivel elegido, en toda unidad mientras la encara o la mantiene (y no
 // levanta ahí una caja del suelo); `ready` = la acción funciona en ese nivel (en una pila, dejar solo en el siguiente
-// libre y coger solo la de arriba).
-interface StorageHint { unitId; skin; column; levels; level; slotId; ready }
+// libre y coger solo la de arriba). `levels` = los niveles a los que se puede poner la horquilla allí (del 0 al de su
+// hueco de arriba); `slotId` = el hueco de ese nivel, o null por debajo del nivel base (la cara de la mesa de una cinta).
+interface StorageHint { unitId; skin; column; levels; level; slotId: string | null; ready }
 // core/sorting: LevelTarget { kind: 'zone' | 'slot'; id; index; skin; criteria } (index en level.zones o en
 // storageSlotsOf; skin null en una zona) y LevelDestinies { zones; slots } (slots en el orden de storageSlotsOf).
 ```
@@ -124,6 +138,60 @@ enganche (una estantería antes que un camión). La horquilla va por teclas en t
 | Rumbo fijo | con la carga dentro del hueco abierto | con la carga pasada la línea del muro; los dos, una sola medida en vivo (`loadInOpening`: la columna enganchada, abierta, y el borde de la carga `INSIDE_MARGIN` pasada su cara) |
 | Celda | dentro del mapa, sólida para el cuerpo y las cajas del suelo; sus cajas no chocan solas | fuera del mapa (`z = -1` / `x = -1`); la casilla de puerta es suelo; sus cajas, una pila como la del suelo |
 
+El acceso **`belt`** (las salidas de una cinta, la final y las laterales, docs/CONVEYOR.md) es una fila con `engages: false`: la carretilla
+nunca lo encara ni lo mantiene (`refreshStorageAim` lo salta), no tiene abertura para la carga y su celda es un estático
+de `CollisionWorld`; su hueco está sellado (`LevelGrid.seal`): solo lo llena su cinta. Su geometría (`cellOf` /
+`frontOf` / `facingOf`) es la de `front`. La entrada de una cinta (`beltIn`) usa `front` tal cual.
+
+## Nivel base
+
+Desde H1b (docs/CONVEYOR.md, decisión M), una unidad puede tener su primer hueco **por encima del suelo**: su **nivel
+base** (`LevelStorage.baseLevel`, `baseLevelOf(unit)`; sin él, 0). Los niveles se cuentan siempre **desde el suelo**,
+como la horquilla (`forkHeight`): los huecos de una columna son los niveles `baseLevel` … `baseLevel + n − 1`, y por
+debajo la unidad es **maciza** (su cara: la mesa de una cinta). Hoy solo lo tienen las dos puntas de una cinta y sus salidas laterales, a la
+altura de su cinta (nivel 1, la mesa: validateLevel lo rellena desde sus casillas, `beltEndLevels`, y no admite otro;
+toda otra unidad, 0, sin escribir). Así, el hueco de la entrada de una cinta es en todo el de nivel 1 de una
+estantería, y ninguna capa distingue el aspecto:
+- **Ids y niveles**: el id de un hueco nombra su nivel (`e1:0:1`), y también `StorageSlotRef.level`,
+  `StorageSlotState.level`, `BoxState.level`, `boxDropped.level` y `boxPicked.level`. `columns[col][k]` sigue siendo la
+  pista del k-ésimo hueco desde abajo (nivel `baseLevel + k`); `firstSlot + k`, su índice en la lista plana.
+- **Horquilla** (regla 9): F / V eligen de 0 al hueco de arriba (`LevelGrid.topLevel`); al llegar a una unidad, el 0,
+  como siempre (nada automático): a un hueco más alto se sube con F. Por debajo del nivel base no hay hueco
+  (`slotOf` = −1): `hint.storage.slotId` es null, nada se coge ni se deja (`canStore`, `liftableAt`), la celda no se
+  abre para la carga (`refreshStoragePassage`) y la carga choca con su cara, como con un hueco lleno; sin vista previa
+  ni marcador.
+- **La base maciza** (H1c de docs/CONVEYOR.md: «no debe dejarte bajar las palas si están arriba, y tampoco subirlas si
+  estás abajo, ya que ahora traspasa»). Lo que hay bajo el nivel base de una unidad que se trabaja **de frente** es
+  macizo para la horquilla, sale solo del nivel base (ningún aspecto lo declara: hoy, la entrada de una cinta) y ni las
+  estanterías ni los camiones cambian:
+  - **Las púas vacías** chocan con su **cara de carga** mientras la horquilla está por debajo del nivel base (un círculo
+    en sus puntas, `TineCircle`, en `CollisionWorld.resolve`, contra la `SolidBase` de la columna; las púas se
+    describen una vez en core/types `TINES`, que también dibuja builders/forklift): nunca se meten debajo ni dentro.
+    Solo la cara por la que se carga y solo como un roce desde fuera (`TINE_CATCH`): por los lados pasan como por una
+    pared (si no, la carretilla no podría ponerse de morro en la casilla de al lado, que el solver y el piloto dan por
+    buena). Por encima del nivel base, solo encuentran sus lados cerrados (`BASE_GUARD.inset`: las barandillas).
+  - **La carga** no entra mientras la horquilla está por debajo del nivel base, tampoco subiendo: el enganche solo actúa
+    con la horquilla ya en él (`atLevel` de `refreshStorageAim`: `forkHeight` ≥ `baseLevel`; con base 0, como siempre).
+  - **Dentro, quietas**: mientras las púas o la carga están dentro de su celda a la altura de su base o más
+    (`GameState.forksOverSolid`, `CollisionWorld.solidTopUnder`), F / V / rueda no hacen nada (`stepForkLevel`), la
+    horquilla nunca baja de la base (`stepForkHeight`, también al completar el nivel) y las púas vacías mantienen el
+    rumbo (como la carga en un hueco, `setHeadingLock`): se sale marcha atrás y entonces se cambia de nivel.
+  - **Dentro de la base, sin subir** (H2c de docs/CONVEYOR.md): mientras las púas vacías están dentro de su celda **por
+    debajo** de su base (metidas por un lado: la pasan como una pared), F / V no hacen nada y la horquilla no sube
+    (`GameState.tinesInSolid`, `CollisionWorld.inSolidBase`): nunca sube a través de su tablero; el rumbo, libre.
+  - **Cerrada a las púas** (H2c): mientras GameState la cierra (`CollisionWorld.shutBase`, por su columna:
+    `SolidBase.column`; la entrada de una cinta mientras su botón le devuelve una caja), su cara para también las púas
+    vacías por encima de su base, como por debajo: no entran bajo esa caja. Las que ya estaban dentro salen como
+    siempre.
+- **Solver**: una posición por hueco, como siempre; la altura no cambia sus jugadas (un hueco de baldas se carga con un
+  paso adelante a cualquier nivel); `levelAt` da el nivel (con su base), `slotAt` el índice, `positionOfSlot` por id.
+- **Dibujo**: las alturas ya salían del nivel (`SUPPORT_LOOK.shelves.levelY` = `rackSlotY(level)`): la caja, la
+  horquilla, la vista previa y el marcador quedan a la altura de su hueco sin más.
+
+Se descartó la otra forma de verlo, una columna con un nivel 0 «macizo» de verdad (dos niveles, el de abajo sin hueco):
+habría puesto en la lista plana, en el solver y en las métricas un hueco que no existe, y cada capa habría tenido que
+saltarlo. Con el nivel base, una unidad solo dice dónde empieza; los huecos siguen siendo los que son.
+
 ## Reglas
 
 1. **Unidad**: una fila recta de 1 a `maxColumns` columnas (una por casilla), cada una de 1 a `maxLevels` niveles; en
@@ -148,7 +216,8 @@ enganche (una estantería antes que un camión). La horquilla va por teclas en t
    cumplido. Solo decide la luz (pistas P, tono de la vista previa), nunca si se puede dejar: en una pila se deja encima
    mientras quepa, aunque lo de debajo esté mal o fijo.
 9. **Horquilla por teclas** en toda unidad: F / V / rueda (mando X / B) eligen el nivel (`forkLevel`) de la columna
-   encarada; coger y dejar, solo con la horquilla en ese nivel. Baldas: cualquier hueco. Pila: solo el siguiente nivel
+   encarada, del 0 a su hueco de arriba (por debajo del nivel base, ninguno: «Nivel base»); coger y dejar, solo con la
+   horquilla en ese nivel. Baldas: cualquier hueco. Pila: solo el siguiente nivel
    libre (dejar) y la caja de arriba (coger); con la horquilla en otro nivel no hay vista previa ni se suelta y, si va
    baja, la carga choca con la caja de la plataforma, como con la cara de una estantería (F ahí la sube por encima); con
    la carga sobre las cajas de la pila, V no baja. El marcador del nivel elegido, en su hueco o en su casilla del
@@ -157,11 +226,12 @@ enganche (una estantería antes que un camión). La horquilla va por teclas en t
     (`cueFits`), y si ninguno libre la toma, muy suave los ocupados que encajan sin brillar. Apagadas, nada. Nunca un
     «libre».
 11. **Ids** (estables: el modelo común no cambió ninguno): unidad = `idPrefix` + nº dentro de su aspecto, en orden de
-    leyenda; nivel = `unidad:columna:nivel` desde 0; una estantería y un camión nunca comparten id. Cajas `b1…`: las
-    del suelo, luego las de las unidades, unidad a unidad, columna a columna, de abajo arriba.
-12. **Orden de las unidades**: estanterías y luego camiones (aspecto a aspecto, en el orden de `STORAGE_SKINS`; dentro
-    de cada aspecto, el de la leyenda). Es el orden de los ids de caja, `targetsOf`, `snapshot` y las posiciones del
-    solver: cambiarlo cambia el plan del Benchmark.
+    leyenda (un carácter en varias casillas, en orden de lectura); nivel = `unidad:columna:nivel`, el nivel desde el
+    suelo (desde 0; en una unidad con nivel base, desde ese: `e1:0:1`); dos unidades nunca comparten id. Cajas
+    `b1…`: las del suelo, luego las de las unidades, unidad a unidad, columna a columna, de abajo arriba.
+12. **Orden de las unidades**: estanterías, camiones, entradas y salidas de cinta (aspecto a aspecto, en el orden de
+    `STORAGE_SKINS`; dentro de cada aspecto, el de la leyenda). Es el orden de los ids de caja, `targetsOf`,
+    `snapshot` y las posiciones del solver: cambiarlo cambia el plan del Benchmark.
 13. **Movimientos**: coger y dejar en otro sitio = 1 (`snapshot.moves` = la métrica `movimientos`); dejarla donde estaba
     (el mismo nivel, o la misma casilla y altura) no cuenta.
 
@@ -200,8 +270,10 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
 ## Contratos por capa
 
 - **core**: `core/types.ts` (los tipos de «Modelo», `FrontUnit` / `DoorUnit` con `isFrontUnit` / `isDoorUnit`,
-  `TRUCK_FACING`). `core/storage.ts`: `STORAGE_SKINS`, `STORAGE_SKIN_ORDER`, `STORAGE_WORDS`, `storageOf`,
-  `hasStorage`, `slotIdOf`, `facingOf`, `cellOf`, `frontOf`, `storageColumnsOf`, `storageSlotsOf`. Debajo, sin ciclos, la
+  `TRUCK_FACING`, `TINES`: dónde llegan las púas, para el dibujo y la colisión). `core/storage.ts`: `STORAGE_SKINS`,
+  `STORAGE_SKIN_ORDER`, `STORAGE_WORDS`, `storageOf`, `hasStorage`, `slotIdOf`, `baseLevelOf`, `BASE_GUARD` (los lados
+  cerrados sobre una base maciza), `facingOf`, `cellOf`, `frontOf`, `storageColumnsOf` (con el nivel base de
+  cada columna), `storageSlotsOf` (sus niveles desde ahí). Debajo, sin ciclos, la
   geometría de cada acceso: `core/racks.ts` (`front`: `rackCellOf`, `frontCellOf`, `runsAlongX`, `FACING_X` /
   `FACING_Z`, `inwardHeading`, `columnFrame`) y `core/docks.ts` (`door`: `truckCellOf`, `truckFrontOf`, las barandillas
   `dockRailsOf` por `unitId`, `DOOR_JAMB`, `DOCK_RAIL`). `core/sorting` saca objetivos, destinos, `zoneMatchKinds`,
@@ -217,20 +289,26 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   columnas, id por defecto, ids únicos entre aspectos, pila ≤ `limit`, cajas una sobre otra, «libre» solo encima en una
   pila, el relleno `fillToMax`, reparto único) y aparte va lo de cada acceso (`front`: sus casillas y el frente es
   suelo; `door`: la fila 0 / columna 0, las casillas laterales con obstáculo, nada de ventana en la puerta, nada empieza
-  en una casilla de puerta). Los mensajes, en inglés y fijos (asciiLevel los traduce y los coloca): cada unidad se
-  nombra por su aspecto, `racks[i]` / `trucks[i]` = la i-ésima de ese aspecto, también desde `storage`
-  (`STORAGE_WORDS[skin].en`).
+  en una casilla de puerta). El nivel base lo pone validateLevel (las puntas de una cinta, a su altura: docs/CONVEYOR.md;
+  toda otra unidad, 0, sin escribir) y no admite otro. Los mensajes, en inglés y fijos (asciiLevel los traduce y los
+  coloca): cada unidad se nombra por su aspecto, `racks[i]` / `trucks[i]` = la i-ésima de ese aspecto, también desde
+  `storage` (`STORAGE_WORDS[skin].en`).
 - **logic**: `LevelGrid.columns` (`StorageColumn`: unidad, aspecto, soporte, acceso, celda dentro o fuera del mapa,
-  `levels`, `firstSlot`), las cajas por soporte (en baldas una por nivel, `slotBox`; en pila, la pila de su columna, que
-  responden las consultas de pila por celda: `height`, `boxAt`, `baseAt`, `stackAt`, `pushBox`, `popBox`, `capacity`,
-  `isStackColumn`) y `columnAt`, `slotOf`, `canStore`, `liftableAt`, `putBox`, `takeBox`. Un enganche
+  `levels`, `baseLevel`, `firstSlot`), las cajas por soporte (en baldas una por nivel, `slotBox`; en pila, la pila de su
+  columna, que responden las consultas de pila por celda: `height`, `boxAt`, `baseAt`, `stackAt`, `pushBox`, `popBox`,
+  `capacity`, `isStackColumn`) y `columnAt`, `slotOf`, `topLevel`, `canStore`, `liftableAt`, `putBox`, `takeBox`, todas
+  con los niveles desde el suelo (por debajo del nivel base, ningún hueco). Un enganche
   (`GameState.refreshStorageAim` sobre `STORAGE_ACCESS`), un paso de la carga (`refreshStoragePassage` sobre las
   aberturas de `CollisionWorld`: `StorageOpening` `front` = su celda con panel y montantes, `door` = su tramo de puerta;
   `setOpen`, `isOpen`, `opening`, `soften`, `openingInset`), una medida de «la carga está dentro» (`loadInOpening`), un
   camino de coger / dejar (`Interaction.findPickTarget` / `findDrop` sobre `StorageAim`: `column`, `level`, `reach`,
   `blocked`; `GameState.pick` / `dropInStorage`) y `refreshColumn` según el soporte. La horquilla: `forkLevel` con F / V
-  (`stepForkLevel`; con la carga dentro de un hueco no cambia, y nunca hunde la carga en una pila: `sinksIntoStack`);
-  fuera de una columna, automática (`clearLevel`, que en una pila de almacenaje no sube por adelantado). El orden de la
+  (`stepForkLevel`; con la carga dentro de un hueco no cambia, ni con las púas o la carga sobre una base maciza,
+  `forksOverSolid`, y nunca hunde la carga en una pila: `sinksIntoStack`); fuera de una columna, automática
+  (`clearLevel`, que en una pila de almacenaje no sube por adelantado). La base maciza («Nivel base»): `SolidBase` (una
+  por columna de frente con nivel base: su celda, su cara, sus lados, su columna), `TineCircle` (las púas vacías, un
+  argumento opcional de `resolve` que pasa `ForkliftController`), `tineContact`, `solidTopUnder`, `inSolidBase` y
+  `shutBase` (H2c), `hasSolidBases`, `TINE_CATCH`; sin bases, `resolve` es exactamente el de antes. El orden de la
   colisión se conserva a propósito: los tramos de puerta cerrados justo tras los muros de carga, las celdas de estantería
   tras los estáticos (en un empate de hondura gana el primero, así que cambiarlo podría cambiar un empuje); `soften` solo
   vale para una abertura `front` (una puerta nunca se cierra sobre la carga).
@@ -239,7 +317,8 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   columna, capacidad sus niveles, nunca el `limit`). Por posición, `kind` (`POS_FLOOR` / `POS_SHELF` / `POS_STACK`),
   `capacity`, `front`, `inward` y `steps` (el tipo destinado de cada nivel, leído por su índice en `storageSlotsOf`; en
   una pila, solo sus niveles con pista: un «libre» es aparcamiento); por pose, `columnAtPose`. Consultas: `isStorage`,
-  `columnOfPos`, `posOf`, `positionOfSlot` (por id de nivel), `levelAt` / `slotAt`, `cellOfPos`, `accessOf`, `inMap`.
+  `columnOfPos`, `posOf`, `positionOfSlot` (por id de nivel), `levelAt` (el nivel, con el nivel base) / `slotAt` (su
+  índice en `storageSlotsOf`), `cellOfPos`, `accessOf`, `inMap`.
   `lockedAt`, `validDrop`, `carrySearch`, `chainTo`, `carryBackTo`, `pickupStarts` y `deadEnds`, por soporte y acceso:
   una columna se carga solo con un paso adelante desde la casilla de detrás de su frente, mirando hacia dentro, y una
   caja sacada de ella solo sale marcha atrás. La cota de ciclos de destinos (`MoveSearch.destTerm`,
@@ -248,8 +327,9 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   `huecos` y `camion` son sus dos vistas publicadas; `trampas` y `ambiguas`, por tipo de pista `[aspecto, color,
   símbolo]` (en una pila, también su altura). El informe nombra cada unidad por sus palabras (`STORAGE_WORDS`) y su
   letra, según su soporte: una balda es un sitio («hueco 2 de R»), una pila nombra la unidad y la altura («camión T
-  (1,0), nivel 2»). El piloto pone las cajas por `positionOfSlot`, elige el nivel con F / V en toda unidad (`selectLevel`)
-  y cuenta las pulsaciones por aspecto (`Outcome.controls.forkStepsAt`).
+  (1,0), nivel 2»). El piloto pone las cajas por `positionOfSlot`, elige el nivel con F / V en toda unidad (`selectLevel`
+  del `level` de su hueco: la entrada de una cinta, el 1) y cuenta las pulsaciones por aspecto
+  (`Outcome.controls.forkStepsAt`).
 - **render** (`src/render/storage/`): `STORAGE_RENDER` (`index.ts`), una entrada por fila de `STORAGE_SKINS` (el tipo
   lo obliga): `StorageSkinRender` = `builder(ctx)` y, opcionales, `paintFloor` y `markerGeometry`. Cada unidad en
   pantalla es un `StorageUnitView` (`types.ts`): `group` (su id en `userData`), `bounds`, `fitBox` estático,
@@ -264,7 +344,24 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
 - **UI / audio / game**: `UIState.storage` = `hasStorage` (la fila de F / V); `Game` publica esa bandera al cargar,
   cuenta F / V como primera entrada del cronómetro, deja sonar su clic (`ForkStepWatcher`) y da a cada evento su
   `matchKind` (`matchOf`, por `slotId`); el audio elige el sonido por `STORAGE_SKINS[skin].sound` (`metal`: `slotDrop`
-  / `slotLift`; `wood`: `truckDrop` / `pickup`).
+  / `slotLift`; `wood`: `truckDrop` / `pickup`; `belt`: `beltDrop` / `pickup`).
+- **Cintas** (docs/CONVEYOR.md), encima de lo de arriba: `core/conveyors.ts` (`conveyorsOf`, `beltPathOf`,
+  `conveyorOfUnit`, `FLOOR_BELT_LEVEL`, `beltEndLevels`…); `LevelData.conveyors` (asciiLevel y validateLevel, que da a
+  sus puntas su nivel base); `logic/conveyor.ts` (`ConveyorSystem`, desde `GameState.update`; `snapshot.conveyors`;
+  eventos `beltStarted` / `beltDelivered` / `beltBlocked`) y `LevelGrid.seal`; sus salidas laterales (H3), en
+  `LevelConveyor.exits` y con la regla de ruta `beltRoute` (evento `beltDiverted`; el orden de llegada en el estado del
+  solver, `writeArrivals` / `movedStacks`); en el solver, `feeds` / `fedBy` y
+  `validDrop`; en el render, `animate` y `landDelay` (opcionales de `StorageUnitView`). Su **botón** (H2): fuera del
+  modelo común (no es una unidad: una casilla de `LevelConveyor.button`; desde H2b, una almohadilla en el suelo, que no
+  es un obstáculo y nunca lleva una caja), en `core/conveyors.ts` (`hasBeltButtons`, `buttonEntriesOf`),
+  `logic/conveyor.ts` (`BUTTON_PAD`, `onButtonPad`, `buttonRefusal`), `LevelGrid` (`padAt`: `canTakeBox` nunca en ella),
+  `GameState` (`hint.button` con la carretilla encima, eventos `beltButton` / `beltReturned`; desde H2c, «forks» solo
+  con las púas o la carga en el hueco de la entrada, sobre su base: `forksInInput`, y la entrada cerrada a las púas
+  mientras vuelve la caja: `shutBase`), `ConveyorSystem` (`keep` / `takeLast` / `reverse`), el solver (`pads`,
+  `pressFrom` = la almohadilla, `canLift` / `pickupStarts` desde la salida), el piloto (`pressButton`), el render
+  (`views/ConveyorView` `BeltButton`, desde H2c con el halo de su luz en el suelo: `BELT_BUTTON_HALO`), el audio
+  (`buttonClick` / `buttonRefused`) y la UI (`UIState.beltButton`). El modelo común no cambia: la caja que vuelve deja el
+  hueco de la salida y entra en el de la entrada como cualquier caja guardada (sellado mientras viaja).
 
 ## Cómo añadir un aspecto nuevo
 
@@ -276,8 +373,10 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
    …`) y las plantillas de una de sus columnas en `COLUMN_WORDS`; columnas `|`, niveles `/`, `pista [+ caja]` y `libre`
    ya son comunes (en una pila, solo encima; con `fillToMax`, implícito y fuera de la forma canónica). Forma canónica,
    un ejemplo en su doc y sus errores en español.
-3. **Validación**: solo lo propio de su sitio en el mapa; lo común sale de la fila. Si trae mensajes nuevos, su sitio
-   en `explainValidation`.
+3. **Validación**: solo lo propio de su sitio en el mapa; lo común sale de la fila. Si sus huecos no empiezan en el
+   suelo, su nivel base («Nivel base»: lo pone validateLevel, como a las puntas de una cinta; si se trabaja de frente,
+   por debajo es macizo para la horquilla sin más, y su dibujo pone las barandillas en `BASE_GUARD.inset`). Si trae
+   mensajes nuevos, su sitio en `explainValidation`.
 4. **Acceso**: si es nuevo, una fila en `STORAGE_ACCESS` (encarar, mantener, alcance, paso de la carga), su abertura en
    `CollisionWorld` (`StorageOpening`) y su geometría (`cellOf` / `frontOf` / `facingOf`); si no, comparte la del suyo
    (core/racks para `front`, core/docks para `door`) y nada cambia en la lógica.
@@ -313,7 +412,8 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   - `solver`: el resultado exacto y su plan, jugada a jugada;
   - `start`: el estado vivo al cargar (progreso, cada nivel, cada caja);
   - `autopilot60` / `autopilot20`: el piloto a 60 y 20 fps (movimientos, frames hasta terminar, pulsaciones de F / V
-    en total y por aspecto, frames marcha atrás y cada movimiento de caja).
+    en total y por aspecto, frames marcha atrás, en un nivel con botón de cinta sus pulsaciones, y cada movimiento de
+    caja).
 - **Regla**: el JSON solo cambia con un cambio de reglas deliberado. Si un test de la caracterización falla sin él,
   algo cambió sin querer y se arregla el código; una API renombrada se adapta en `storageCharacterization.ts`, nunca en
   el JSON. Se regenera revisando el diff (así lo hizo la fase 6):
@@ -324,9 +424,95 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   13842 frames a 60 fps y 5056 a 20, 8 pulsaciones de F / V (7 en las estanterías y 1 en el camión); nivel de prueba 9
   movimientos, 6684 y 2512 frames, 5 pulsaciones (3 + 2). Un cambio de 0,1 en el fondo del bolsillo de la puerta
   (`DOOR_POCKET`) ya cambia los frames de los dos.
+- **Regenerada con la cinta** (H1 de docs/CONVEYOR.md, 2026-10-01): el Benchmark ganó una cinta (unidades `e1` / `s1`
+  y sus huecos), una caja (el coral ✚, `b9`: las de las unidades pasan de `b9–b12` a `b10–b13`) y un objetivo (13). Su
+  sección `conveyors` y `belts` en `metrics` y `start` solo salen en un nivel con cintas. Medido: 15 movimientos
+  (exacto), bloqueos 5, trampas 13, ambiguas 12, libre 75 %; el plan aparca ahora junto a la cinta (9,0) / (9,1) en vez
+  de en (10,8) (otro plan de 15 igual de corto); piloto 14960 / 5466 frames, la entrega de la cinta en el registro
+  («b9 e1:0:0 → s1:0:0 ok 8/13 (cinta)»). El nivel de prueba de los camiones no cambió.
+- **Regenerada con la mesa** (H1b de docs/CONVEYOR.md, 2026-10-01: la cinta, una mesa a nivel 1; el nivel base en el
+  modelo común). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones no cambió, byte a byte):
+  - `storage`: `e1` y `s1` llevan `"baseLevel": 1` (la vista de la unidad lo escribe solo si lo tiene); sus huecos pasan
+    de `e1:0:0` / `s1:0:0` a **`e1:0:1` / `s1:0:1`** (el id nombra el nivel, ahora el de la mesa); la cinta,
+    `suelo@0` → **`suelo@1`**.
+  - `targets`: el objetivo de la salida, `s1:0:1` (mismo destino coral ✚, mismo timbre).
+  - `metrics`: sin cambios (15 movimientos exacto, bloqueos 5, trampas 13, ambiguas 12, libre 75 %, repartos 1).
+  - `solver`: el mismo plan de 15, jugada a jugada; solo cambia el id de la salida en la jugada de la cinta («coral/cross
+    7,7@0 → s1:0:1»).
+  - `start`: los dos huecos, con sus ids nuevos (vacíos al empezar).
+  - `autopilot60` / `autopilot20`: **14984 / 5474** frames (antes 14960 / 5466: la pulsación de F en A y la espera a que
+    la horquilla suba al nivel 1), **9 pulsaciones** de F / V (antes 8; la vista escribe ya `forkStepsAt.beltIn`: 1, solo
+    en un nivel con cintas), los frames marcha atrás iguales (2242 / 736); en el registro, «b9 7,7@0 → e1:0:1» y «b9
+    e1:0:1 → s1:0:1 ok 8/13 (cinta)».
+- **Regenerada con la base cerrada** (H1c de docs/CONVEYOR.md, 2026-10-01: la base maciza bajo el nivel base, «Nivel
+  base»; el piloto sale marcha atrás de la entrada de la cinta antes de bajar la horquilla). Solo cambian
+  `autopilot60` / `autopilot20` del Benchmark (el nivel de prueba de los camiones, byte a byte igual; `storage`,
+  `targets`, `metrics`, `solver` y `start`, iguales: el mapa y el plan no cambian):
+  - **15229 / 5560** frames (antes 14984 / 5474: +245 / +86, la marcha atrás de A a la casilla de detrás de su frente y
+    la bajada con V allí);
+  - **10 pulsaciones** de F / V (antes 9): `forkStepsAt.beltIn` 1 → **2** (F arriba fuera de A, V abajo tras salir;
+    estanterías 7 y camión 1, iguales);
+  - frames marcha atrás **2348 / 772** (antes 2242 / 736: +106 / +36, esa marcha atrás);
+  - el registro de movimientos, el mismo (los 15 y la entrega de la cinta, «b9 e1:0:1 → s1:0:1 ok 8/13 (cinta)»).
+  Las púas vacías contra la cara de A no cambian ninguna otra trayectoria del piloto (nunca la toca de morro con la
+  horquilla abajo) ni nada de estanterías y camiones (sin bases macizas, `resolve` es el de antes).
+- **Regenerada con el botón** (H2 de docs/CONVEYOR.md, 2026-10-01: el botón de la cinta del Benchmark en (7,2), junto a
+  A). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte igual; `targets`,
+  `solver` y `start`, iguales: el plan de 15 no usa el botón):
+  - `storage.conveyors`: la línea de la cinta añade **` · botón 7,2`**.
+  - `metrics`: estrechas **8 → 9** ((7,1): sus cuadrados de 2×2 tienen ahora el botón) y libre **75 → 74 %** (una
+    casilla más ocupada); `belts` añade **`buttons: 1`**. Movimientos (15, exacto), bloqueos, trampas, ambiguas y
+    repartos, iguales.
+  - `autopilot60` / `autopilot20`: **15184 / 5543** frames (antes 15229 / 5560: −45 / −17). Es solo el botón, un
+    obstáculo nuevo, que cambia un poco los trayectos por allí (el mismo código de H2 sin el botón da los 15229 / 5560
+    de antes); pulsaciones de F / V (10: 7 + 1 + 2) y frames marcha atrás (2348 / 772), iguales; **`buttonPresses: 0`**
+    (clave nueva, solo en niveles con botón); el registro de movimientos, el mismo.
+- **Regenerada con el botón en el suelo** (H2b de docs/CONVEYOR.md, 2026-10-01: el botón, una almohadilla en el suelo
+  que no es un obstáculo, desde la que no se coge ni se deja, pasa de (7,2) a (7,3), a la izquierda de la casilla de
+  delante de A). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte igual;
+  `targets`, `solver` y `start`, iguales: el mismo plan de 15, que no usa el botón):
+  - `storage.conveyors`: ` · botón 7,2` → **` · botón 7,3`**.
+  - `metrics`: estrechas **9 → 8** y libre **74 → 75 %**: la almohadilla es suelo (se pasa por encima, también con
+    carga), así que (7,1) recupera sus cuadrados de 2×2 y la casilla del botón cuenta como libre; (7,3) no es estrecha.
+    Son los números de H1c. `belts`, igual (`buttons: 1`); movimientos, bloqueos, trampas, ambiguas y repartos, iguales.
+  - `autopilot60` / `autopilot20`: **15449 / 5636** frames (antes 15184 / 5543: +265 / +93) y **2246 / 738** frames
+    marcha atrás (antes 2348 / 772: −102 / −34). Es la jugada 6, el amarillo ● de (8,3) al hueco 2 de S: en H2 el piloto
+    lo cogía desde (7,3), de cara al este; ahora (7,3) es la almohadilla, donde Espacio pulsa (el modelo nunca coge ni
+    deja desde ella), así que lo coge desde (8,4), de cara al norte, y rodea por (5,4). Con la almohadilla en (7,2) el
+    piloto da los 15229 / 5560 de H1c, como sin botón: la almohadilla solo cambia un trayecto si ocupa una casilla de
+    trabajo. Pulsaciones de F / V (10) y `buttonPresses: 0`, iguales; el registro de movimientos, el mismo.
+- **Regenerada con el botón junto a la máquina** (H2c de docs/CONVEYOR.md, 2026-10-01: la almohadilla del Benchmark
+  vuelve de (7,3) a (7,2), justo al lado de A; «forks» solo con las púas o la carga en el hueco de A, sobre su tablero;
+  la entrada cerrada a las púas mientras vuelve una caja; las púas metidas en su base, sin subir; el piloto pulsa con
+  cualquier rumbo). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte igual;
+  `targets`, `metrics`, `solver` y `start`, iguales: el mismo plan de 15, que no usa el botón, y las mismas métricas):
+  - `storage.conveyors`: ` · botón 7,3` → **` · botón 7,2`**.
+  - `autopilot60` / `autopilot20`: **15229 / 5560** frames (antes 15449 / 5636: −220 / −76) y **2348 / 772** frames
+    marcha atrás (antes 2246 / 738: +102 / +34): los números de H1c, como anticipaba H2b. Es la jugada 6, el amarillo ●
+    de (8,3) al hueco 2 de S: con la almohadilla fuera de (7,3), el piloto vuelve a cogerlo desde (7,3), de cara al
+    este, y no desde (8,4). Las reglas nuevas de las púas no cambian ningún trayecto (el piloto nunca mete las púas en la
+    base de A ni se acerca a A mientras vuelve una caja; en el Benchmark, además, el plan no usa el botón). Pulsaciones
+    de F / V (10: 7 + 1 + 2) y `buttonPresses: 0`, iguales; el registro de movimientos, el mismo.
+- **Regenerada con la salida lateral** (H3 de docs/CONVEYOR.md, 2026-12-28: la zona coral del Benchmark, en (9,2), pasa a
+  ser la salida lateral «coral» de la cinta, en (9,1)). Todas las diferencias son del Benchmark (el nivel de prueba de
+  los camiones, byte a byte igual):
+  - `storage`: la unidad **`s2`** (`beltOut`, (9,1), de cara al oeste, «coral», nivel base 1) y su hueco **`s2:0:1`**; la
+    línea de la cinta añade **` · salida s2 (9,1) en 8,1`**. Las cajas, las mismas.
+  - `targets`: **zonas 3 → 2**, **`beltExits` 1 → 2**, repartos 1. El objetivo «coral» deja de ser `z2` y es el último
+    (`s2:0:1`, mismo destino coral ◆, mismo timbre); la zona azul ■ pasa de `z3` a `z2`.
+  - `metrics`: estrechas **8 → 11** (la bandeja en (9,1) deja el rincón del noreste, (9,0), (10,0) y (10,1), de una
+    casilla de ancho) y libre **75 → 74 %** (una casilla más ocupada); `belts` añade **`sides: 1`**. Movimientos (15,
+    exacto), bloqueos, trampas, ambiguas y repartos, iguales.
+  - `solver`: otro plan de 15. El coral ◆ va a `s2:0:1` por la cinta (jugada 7, tras apartar el amarillo ● de delante de
+    A) y no a la zona (jugada 1); la lavanda ✚ sale antes y su rincón (10,8) es el aparcamiento, en vez de (9,1), ahora
+    la bandeja, y (9,0).
+  - `start`: el hueco `s2:0:1`, vacío.
+  - `autopilot60` / `autopilot20`: **15510 / 5642** frames (antes 15229 / 5560: +281 / +82) y **2540 / 834** marcha atrás
+    (antes 2348 / 772); **12** pulsaciones de F / V (antes 10: dos más en A, que ahora carga dos cajas); en el registro,
+    «b12 r2:1:2 → e1:0:1» y «b12 e1:0:1 → s2:0:1 ok 7/13 (cinta)». `buttonPresses: 0`, igual.
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
-  una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 8/8, 14 movimientos,
-  repartos 1, callejones 0; el nivel de prueba no sale); `npm run levels -- --minimos --check`; la caracterización
+  una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 15 movimientos,
+  repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización
   intacta.
 
 ## Nivel de prueba: `src/data/levels/pruebas/tres-camiones.level`
@@ -426,9 +612,9 @@ huecos y plataformas aparte en el solver, `buildRacks` / `buildTrucks`, constant
    target (…)`, `a level needs at least one zone or rack slot with a cue`, `…in a level with storage racks floor stacks
    only park boxes`, `…is a wall, a shelf, a plant or another rack`). Con dos aspectos basta; un tercero traería sus
    casos en `explainValidation`.
-6. **Una métrica por aspecto**: el recuento es uno (`storageCounts`), pero `huecos` es la de la estantería y `camion` la
-   del camión (`DifficultyMetric`, `metricRange`, fila y columna del informe). Un aspecto nuevo se cuenta solo; para
-   salir en `npm run levels` o en `dificultad:` trae su métrica.
+6. **Una métrica por aspecto**: el recuento es uno (`storageCounts`), pero `huecos` es la de la estantería, `camion` la
+   del camión y `cinta` la de las cintas (`DifficultyMetric`, `metricRange`, fila y columna del informe). Un aspecto
+   nuevo se cuenta solo; para salir en `npm run levels` o en `dificultad:` trae su métrica.
 7. **La vista previa, en dos ramas por soporte**: `LevelView` distingue «sobre una balda» (el suelo de la balda, la
    escala del hueco, el tono con `cueFits`) de «en una pila» (`loadable` y `cueFits`), y `takesNow` mira `occupiedBy`
    en las baldas y `loadable` en las pilas. Un soporte nuevo traería su rama o una propiedad más en `SUPPORT_LOOK`;
@@ -437,5 +623,15 @@ huecos y plataformas aparte en el solver, `buildRacks` / `buildTrucks`, constant
    el Benchmark y el nivel de prueba lo comprueban en su test con `deadEnds`.
 9. **Nombres de aspecto en lo que es de un acceso o de un soporte**: la geometría de `front` se llama `rackCellOf` /
    `frontCellOf` y la de `door` `truckCellOf` / `truckFrontOf` / `TRUCK_FACING`; `RACK_WALL` (collision) es de toda
-   abertura `front`, y `RACK_*_LAMBDA` / `RACK_PITCH_SHARE` (`ForkliftView`) del soporte `shelves`. Con un solo aspecto
-   por acceso da igual; un segundo aspecto de un mismo acceso los compartiría con esos nombres.
+   abertura `front`, y `RACK_*_LAMBDA` / `RACK_PITCH_SHARE` (`ForkliftView`) del soporte `shelves`. Ya pasa: la
+   entrada de una cinta (`beltIn`, acceso `front`) y su salida (`belt`) usan esa geometría con esos nombres.
+10. **El nivel base en una pila**: hoy solo lo tienen las puntas de una cinta (baldas). Las consultas de hueco de
+    `LevelGrid` (`slotOf`, `canStore`, `liftableAt`, `putBox`, `topLevel`) ya cuentan con él en todo soporte, pero las de
+    pila por celda (`height`, `capacity`, el paso de la carga sobre una pila, `clearLevel`) cuentan cajas desde la
+    plataforma: un aspecto de pila elevado tendría que sumar su base ahí (y en `SUPPORT_LOOK.stack`). validateLevel no
+    lo permite (solo las puntas de una cinta llevan nivel base).
+11. **Las púas vacías por los lados de una base maciza** (H1c, docs/CONVEYOR.md decisión U, para revisar): solo la cara
+    de carga las para (y, por encima, los lados cerrados); por los lados, y en las otras casillas de una cinta y en su
+    salida, pasan como por una pared o una estantería. Que las parase toda la mesa pediría que el solver y el piloto
+    supieran que la carretilla no puede ponerse de morro junto a ella (sus caminos cuentan casillas, no la largura de las
+    púas).

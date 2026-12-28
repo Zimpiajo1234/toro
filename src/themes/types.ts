@@ -99,6 +99,27 @@ export interface Theme {
     rail: string;
     railCap: string;
   };
+  /**
+   * Conveyor belts (docs/CONVEYOR.md): their own material, unlike the shelves' wood, the racks' slate metal and the
+   * truck. A table (H1b) on a closed base (H1c): `top` = its light top (the slab's edges, and the end exit's deck, where
+   * its cue sticker is painted flat: Theme.rack.cue* stickers, like a rack slot's), `side` = the side walls of its
+   * closed base and the closed guards on its input's sides (a soft near-black graphite, «negro», never a deep black).
+   * On it, `belt` = the band's soft light-grey rubber (its surface and body), `stripe` = the white stripes across it
+   * (they slide only while it runs: the motion cue), `edge` = the fine light rails along its sides, `icon` = the drop
+   * icon painted on its input's pad and the back arrow on its button's (a light cream). `identity` = one colour per belt
+   * in level order (cycling): its input's pad, its end exit's low skirting and its button's pad on the floor (H2b), so
+   * several belts pair up at a glance; none of the box colours (base, tape, locked), the rails' orange, the beacon's
+   * amber or the plants' sage, never red (src/integration/themes.test.ts).
+   */
+  conveyor: {
+    belt: string;
+    stripe: string;
+    edge: string;
+    top: string;
+    side: string;
+    icon: string;
+    identity: readonly string[];
+  };
   plant: { pot: string; soil: string; leaves: string[] };
   forklift: {
     body: string;

@@ -36,6 +36,35 @@
  * (`lockedAt`). A locked box is never lifted again; nothing is dropped on a locked zone or shelf box, while a stack
  * column still takes its next level on top (`validDrop`). A move that locks a box can no longer be undone, so the
  * dead-end check fully checks it.
+ *
+ * Conveyor belts (docs/CONVEYOR.md): a belt's input is a shelf of its own (one level, «libre», on its belt's table,
+ * like a rack's level-1 slot: its height only names its slot here), loaded like any shelves column; its end exit is a
+ * shelf too, never reached by the forklift: it is filled through its input.
+ * One move puts a box on the input and the belt carries it on, so in the model it lands straight in the end exit, which
+ * is loaded from the input's front cell (`feeds` / `fedBy`, `front`); while the end exit is full the box stays on the
+ * input (parking). The belt's cells are solid. Its button (H2b) is a pad on the floor: a cell the forklift drives over,
+ * empty or carrying, that is never a drop (no box rests there: no parking, no target) and where the forklift never picks
+ * or drops (standing on it, the action presses it), so no pick or drop pose stands on it (`pads`).
+ * The button (H2) is a move of zero cost in the game: it brings the box resting at the end exit (if it is not locked
+ * there) back onto the empty input, where it is lifted. The model folds it into the move that follows, so its graph
+ * never has a free edge: a box at an end exit is lifted «from» the end exit (`canLift`: its belt has a button, the box
+ * is not locked, the input is empty; `pickupStarts`: the button can be pressed, its pad in the forklift's region, and
+ * then it is lifted off the input from the input's front) and dropped anywhere a box lifted off the input could go, as
+ * one move (the press counts none, the pick and the drop one, as in the game). So with a button any box may ride down a
+ * belt: a wrong one, or any one into a «libre» end exit, parks there off the floor until the button brings it back;
+ * without one (H1) only a box that ends at its destined exit rides (a wrong one would never come back: the move the
+ * model leaves out).
+ * Side exits (H3) are more exits fed by the same input: a box set down on it lands in the one the game's route rule picks
+ * for the exits full at that moment (core/conveyors `beltRoute`: the first free side exit whose cue fits it, in belt
+ * order, else the end exit; `routeOf`), and stays on the input when there is none. The button brings back only the last
+ * box that arrived, so with two or more returnable boxes at the exits of one belt their arrival order joins the state:
+ * one more entry of `Stacks` per belt with side exits and a button, after the positions (`arrivalsAt`), a letter per
+ * exit, oldest first, and empty while fewer than two boxes could come back (then there is nothing to tell apart, and the
+ * search stays as small). `movedStacks` keeps it. A box lifted off exit E and set down on the input again would ride to
+ * E again (any fitting exit before E was full when it arrived, with a locked box or with an older one, which comes back
+ * later than it), so the move changes nothing and is left out, like putting a box back where it was, and an exit's box
+ * goes back to its exit when the dead-end check undoes a move. No bound changes: a diversion or a wait for the button
+ * only adds moves.
  */
 import {
   COLOR_IDS,
@@ -52,6 +81,7 @@ import {
 } from '../../core/types';
 import { assignBoxes, criteriaOf, levelDestinies, meets, sortableOf, usesSymbols, type Sortable } from '../../core/sorting';
 import { STORAGE_SKINS, hasStorage, slotIdOf, storageColumnsOf, type StorageColumnRef } from '../../core/storage';
+import { beltExitIdsOf, beltExitRulesOf, beltRoute, conveyorsOf, type BeltExitRule } from '../../core/conveyors';
 
 /* ------------------------------------------------------------------ */
 /* Grid model                                                          */
@@ -108,11 +138,24 @@ export class LevelGrid {
   readonly width: number;
   readonly depth: number;
   readonly cellCount: number;
-  /** Positions: the cells, then the storage positions (cellCount ‥ posCount − 1). Stacks arrays have this length. */
+  /** Positions: the cells, then the storage positions (cellCount ‥ posCount − 1). */
   readonly posCount: number;
+  /**
+   * Length of a Stacks array: a stack per position, then the arrivals entry of each belt with side exits and a button
+   * (H3; none → posCount).
+   */
+  readonly entryCount: number;
   readonly size: { width: number; depth: number };
-  /** 1 where a shelf, a plant or a storage column inside the map stands (a truck's door cells are floor). */
+  /**
+   * 1 where a shelf, a plant, a storage column inside the map or a belt's cell stands (a truck's door cells are floor,
+   * and so is a belt's button pad).
+   */
   readonly solid: Uint8Array;
+  /**
+   * Per cell: 1 on a belt's button pad (docs/CONVEYOR.md H2b): floor the forklift drives over, empty or carrying, but
+   * never a drop (no box rests there) and never where it stands to pick or drop (there the action presses the button).
+   */
+  readonly pads: Uint8Array;
   /**
    * Per position, what each box of its stack must meet, bottom → top: on a zone cell the zone's own criteria (color
    * and / or symbol) for the bottom box, then the colors of its recipe; on a shelf its cue. In a level with storage
@@ -140,6 +183,25 @@ export class LevelGrid {
   readonly inward: Int8Array;
   /** Per pose (cell * 4 + dir): the storage column (in `columns`) it loads, on its front cell facing in; else -1. */
   readonly columnAtPose: Int32Array;
+  /**
+   * Conveyor belts (docs/CONVEYOR.md), per position: on a belt's input, the positions of its exits in the order a box
+   * meets them, its side ones in belt order and its end one last (`feeds`; empty elsewhere); on an exit, its input's
+   * (`fedBy`, which also gives it the input's `front` and `inward`; -1 elsewhere).
+   */
+  readonly feeds: readonly (readonly number[])[];
+  readonly fedBy: Int32Array;
+  /** Per position: on a belt's input, its exits' cues as the route rule reads them (like `feeds`); empty elsewhere. */
+  readonly exitRules: readonly (readonly BeltExitRule[])[];
+  /**
+   * Per position: on an exit of a belt with a button (H2), the cells the forklift presses it from: its pad (H2b,
+   * standing on it); empty everywhere else (a belt without a button: a box at its exits never comes back).
+   */
+  readonly pressFrom: readonly (readonly number[])[];
+  /**
+   * Per position: on an exit of a belt with side exits and a button (H3), the index in a Stacks array of its belt's
+   * arrivals entry (the exits holding a returnable box, oldest first; '' while there are fewer than two); -1 elsewhere.
+   */
+  readonly arrivalsAt: Int32Array;
   /** Neighbour of each cell in each direction, indexed like a pose (cell * 4 + dir); -1 outside the warehouse. */
   readonly links: Int32Array;
   /** Per position: its storage column (index in `columns`), -1 on a floor cell. */
@@ -170,6 +232,7 @@ export class LevelGrid {
     this.columns = columns;
     this.posCount = posCount;
     this.solid = new Uint8Array(this.cellCount);
+    this.pads = new Uint8Array(this.cellCount);
     this.steps = new Array<ZoneCriteria[] | null>(this.posCount).fill(null);
     this.kind = new Uint8Array(this.posCount).fill(POS_FLOOR);
     this.capacity = new Uint8Array(this.posCount).fill(this.stackLimit);
@@ -177,6 +240,8 @@ export class LevelGrid {
     this.inward = new Int8Array(this.posCount).fill(-1);
     this.columnIndex = new Int32Array(this.posCount).fill(-1);
     this.columnAtPose = new Int32Array(this.cellCount * 4).fill(-1);
+    this.fedBy = new Int32Array(this.posCount).fill(-1);
+    this.arrivalsAt = new Int32Array(this.posCount).fill(-1);
     for (const s of level.shelves)
       for (let x = s.x; x < s.x + s.w; x++) for (let z = s.z; z < s.z + s.d; z++) this.solid[this.index(x, z)] = 1;
     for (const p of level.decor.plants) this.solid[this.index(p.x, p.z)] = 1;
@@ -193,14 +258,16 @@ export class LevelGrid {
       // A column inside the map is solid for the body and the floor boxes; one beyond a wall lies off the map.
       if (this.inMap(ref.cell.x, ref.cell.z)) this.solid[this.index(ref.cell.x, ref.cell.z)] = 1;
       this.columnAtCell.set(`${ref.cell.x},${ref.cell.z}`, c);
-      this.columnAtPose[front * 4 + inward] = c;
+      // A belt's exit is never loaded from its own front (the belt cell beside it): see the belts below.
+      if (ref.unit.access.kind !== 'belt') this.columnAtPose[front * 4 + inward] = c;
       for (const pos of positions) {
         this.kind[pos] = KIND_OF[support];
         this.front[pos] = front;
         this.inward[pos] = inward;
         this.columnIndex[pos] = c;
       }
-      const slotId = (lvl: number) => slotIdOf(ref.unit.id, ref.column, lvl);
+      // A slot's id names its level, from its unit's base level up (a belt's ends: on its table).
+      const slotId = (k: number) => slotIdOf(ref.unit.id, ref.column, ref.baseLevel + k);
       if (support === 'shelves') {
         // One box per level, each a target of its own (a «libre» one, none).
         positions.forEach((pos, lvl) => {
@@ -221,6 +288,38 @@ export class LevelGrid {
         ref.cues.forEach((_, lvl) => this.slotPos.set(slotId(lvl), pos));
       }
     });
+    // Conveyor belts: each exit is filled through its input (loaded from the input's front cell, facing in), and
+    // the belt's cells are solid; its button (H2b) is pressed standing on its pad (never occupied: the region decides).
+    const columnOfUnit = (id: string) => columns.findIndex((col) => col.ref.unit.id === id);
+    const pressFrom: number[][] = Array.from({ length: this.posCount }, () => []);
+    const feeds: number[][] = Array.from({ length: this.posCount }, () => []);
+    const exitRules: BeltExitRule[][] = Array.from({ length: this.posCount }, () => []);
+    let entryCount = this.posCount;
+    for (const belt of conveyorsOf(level)) {
+      const input = columns[columnOfUnit(belt.input)]?.positions[0];
+      const exits = beltExitIdsOf(belt).map((id) => columns[columnOfUnit(id)]?.positions[0]);
+      if (input === undefined || exits.some((exit) => exit === undefined)) continue;
+      feeds[input] = exits;
+      exitRules[input] = beltExitRulesOf(level, belt);
+      const arrivals = exits.length > 1 && belt.button ? entryCount++ : -1;
+      for (const exit of exits) {
+        this.fedBy[exit] = input;
+        this.front[exit] = this.front[input];
+        this.inward[exit] = this.inward[input];
+        this.arrivalsAt[exit] = arrivals;
+      }
+      for (const cell of belt.cells) if (this.inMap(cell.x, cell.z)) this.solid[this.index(cell.x, cell.z)] = 1;
+      const button = belt.button;
+      if (button && this.inMap(button.x, button.z)) {
+        const pad = this.index(button.x, button.z);
+        this.pads[pad] = 1;
+        for (const exit of exits) pressFrom[exit] = [pad];
+      }
+    }
+    this.pressFrom = pressFrom;
+    this.feeds = feeds;
+    this.exitRules = exitRules;
+    this.entryCount = entryCount;
     level.zones.forEach((zone, i) => {
       const destined = destinies?.zones[i];
       this.steps[this.index(zone.x, zone.z)] = destined ? [{ color: destined.color, symbol: destined.symbol }] : zoneSteps(zone);
@@ -270,14 +369,14 @@ export class LevelGrid {
 
   /**
    * Position of a box resting on (x, z) at `level` (LevelBox.level): on a storage column's cell (inside the map or
-   * beyond a wall), its level's position on shelves (when `level` names one) or its column's on a stack (whatever the
-   * level); else the cell (-1 outside the map anywhere else).
+   * beyond a wall), its level's position on shelves (when `level` names one of its slots, from its base level up) or
+   * its column's on a stack (whatever the level); else the cell (-1 outside the map anywhere else).
    */
   posOf(x: number, z: number, level?: number): number {
     const c = this.columnAtCell.get(`${x},${z}`);
     if (c !== undefined) {
-      const { support, positions } = this.columns[c];
-      const pos = support === 'stack' ? positions[0] : level === undefined ? undefined : positions[level];
+      const { ref, support, positions } = this.columns[c];
+      const pos = support === 'stack' ? positions[0] : level === undefined ? undefined : positions[level - ref.baseLevel];
       if (pos !== undefined) return pos;
     }
     return this.inMap(x, z) ? this.index(x, z) : -1;
@@ -288,15 +387,23 @@ export class LevelGrid {
     return this.slotPos.get(slotId) ?? -1;
   }
 
-  /** The level (0 = bottom) of the box `height` boxes up on storage position `pos`: a shelf's own, a stack's `height`. */
-  levelAt(pos: number, height = 0): number {
+  /** Place in its column (0 = its bottom slot) of the box `height` boxes up on storage position `pos`. */
+  private placeAt(pos: number, height: number): number {
     const { support, positions } = this.columns[this.columnIndex[pos]];
     return support === 'stack' ? height : pos - positions[0];
   }
 
+  /**
+   * The level of the box `height` boxes up on storage position `pos` (the forks' level that reaches it: 0 = the floor):
+   * a shelf's own, a stack's `height`, both from the column's base level up (a belt's ends: on its table).
+   */
+  levelAt(pos: number, height = 0): number {
+    return this.columns[this.columnIndex[pos]].ref.baseLevel + this.placeAt(pos, height);
+  }
+
   /** The storage slot (index in core/storage storageSlotsOf) of the box `height` boxes up on storage position `pos`. */
   slotAt(pos: number, height = 0): number {
-    return this.columns[this.columnIndex[pos]].ref.firstSlot + this.levelAt(pos, height);
+    return this.columns[this.columnIndex[pos]].ref.firstSlot + this.placeAt(pos, height);
   }
 
   /** The cell of a position: a floor cell itself; a storage position its column's (a rack's own, a truck's bed cell). */
@@ -329,7 +436,10 @@ export function boxOfCode(code: string): Sortable {
   return BOX_KINDS_BY_CODE[code.charCodeAt(0) - 65];
 }
 
-/** Per cell: the stack resting there as box codes bottom → top ('' = empty). */
+/**
+ * Per position: the stack resting there as box codes bottom → top ('' = empty); then, per belt with side exits and a
+ * button, its arrivals (LevelGrid.arrivalsAt). LevelGrid.entryCount entries.
+ */
 export type Stacks = string[];
 
 /**
@@ -337,7 +447,7 @@ export type Stacks = string[];
  * column by their level), one entry per position (the storage positions after the floor cells).
  */
 export function stacksOf(grid: LevelGrid, level: LevelData): Stacks {
-  const stacks: Stacks = new Array<string>(grid.posCount).fill('');
+  const stacks: Stacks = new Array<string>(grid.entryCount).fill('');
   const onStack = (b: LevelBox) => grid.kind[grid.posOf(b.x, b.z, b.level)] === POS_STACK;
   for (const b of level.boxes) if (!onStack(b)) stacks[grid.posOf(b.x, b.z, b.level)] += boxCode(sortableOf(b));
   const stored = level.boxes.filter(onStack).sort((a, b) => (a.level ?? 0) - (b.level ?? 0));
@@ -366,9 +476,69 @@ export function lockedAt(grid: LevelGrid, stacks: Stacks, pos: number): boolean 
   return stacks[pos].length === 1 && meets(steps[0], boxOfCode(stacks[pos]));
 }
 
-/** The top box of `pos` can be lifted: there is one and it is not locked (lockedAt). */
+/**
+ * The top box of `pos` can be lifted: there is one and it is not locked (lockedAt). A box in a belt's exit only through
+ * its button (H2): the belt has one, the input is empty (the box comes back onto it, and is lifted there: pickupStarts
+ * says whether the forklift can reach the button's pad and the input now) and no box arrived after it (H3).
+ */
 export function canLift(grid: LevelGrid, stacks: Stacks, pos: number): boolean {
-  return stacks[pos].length > 0 && !lockedAt(grid, stacks, pos);
+  if (stacks[pos].length === 0 || lockedAt(grid, stacks, pos)) return false;
+  const input = grid.fedBy[pos];
+  if (input < 0) return true;
+  if (grid.pressFrom[pos].length === 0 || stacks[input].length !== 0) return false;
+  const arrivals = grid.arrivalsAt[pos] < 0 ? '' : stacks[grid.arrivalsAt[pos]];
+  return arrivals === '' || arrivals.charCodeAt(arrivals.length - 1) - ARRIVAL_CODE === grid.feeds[input].indexOf(pos);
+}
+
+/**
+ * Code of a belt's first exit (its place in LevelGrid.feeds) in its arrivals entry: past every box code (A–Y) and under
+ * the cell markers of a layout.
+ */
+const ARRIVAL_CODE = 0x61;
+
+/**
+ * Where a box `box` (a code) set down on belt input `input` ends (docs/CONVEYOR.md H3): the exit the game's route rule
+ * gives it with the exits as they are in `stacks`, or the input itself when it has no route.
+ */
+export function routeOf(grid: LevelGrid, stacks: Stacks, input: number, box: string): number {
+  const exits = grid.feeds[input];
+  const route = beltRoute(grid.exitRules[input], boxOfCode(box), (i) => stacks[exits[i]].length >= grid.capacity[exits[i]]);
+  return route < 0 ? input : exits[route];
+}
+
+/**
+ * Writes the arrivals of the belts with side exits and a button into `stacks` (LevelGrid.arrivalsAt), from the exits
+ * (positions) that hold a returnable box, oldest arrival first: what a live game knows and the boxes alone do not say.
+ */
+export function writeArrivals(grid: LevelGrid, stacks: Stacks, exits: readonly number[]): void {
+  for (const pos of exits) {
+    const at = grid.arrivalsAt[pos];
+    if (at >= 0) stacks[at] += String.fromCharCode(ARRIVAL_CODE + grid.feeds[grid.fedBy[pos]].indexOf(pos));
+  }
+  for (let at = grid.posCount; at < grid.entryCount; at++) if (stacks[at].length < 2) stacks[at] = '';
+}
+
+/**
+ * The stacks after moving the top box of `from` onto `drop` (new arrays: `stacks` stays as it is), with the arrivals of
+ * the belts they belong to kept (LevelGrid.arrivalsAt): a box that comes back leaves its belt's list (it was the last);
+ * one that arrives and does not lock there joins it at the end; a list of one is written empty.
+ */
+export function movedStacks(grid: LevelGrid, stacks: Stacks, from: number, drop: number): Stacks {
+  const out = stacks.slice();
+  out[from] = stacks[from].slice(0, -1);
+  out[drop] += stacks[from].slice(-1);
+  if (grid.arrivalsAt[from] >= 0) {
+    const left = out[grid.arrivalsAt[from]].slice(0, -1);
+    out[grid.arrivalsAt[from]] = left.length > 1 ? left : '';
+  }
+  const at = grid.arrivalsAt[drop];
+  if (at >= 0 && !lockedAt(grid, out, drop)) {
+    const exits = grid.feeds[grid.fedBy[drop]];
+    const code = (pos: number) => String.fromCharCode(ARRIVAL_CODE + exits.indexOf(pos));
+    const before = out[at] || exits.filter((pos) => pos !== drop && out[pos].length > 0 && !lockedAt(grid, out, pos)).map(code).join('');
+    out[at] = before === '' ? '' : before + code(drop);
+  }
+  return out;
 }
 
 /** Boxes on a zone that already fit it from the floor up (the bottom one accepted, the rest its recipe's colors). */
@@ -517,19 +687,23 @@ export function regionShift(grid: LevelGrid, occupancy: Int16Array, region: Uint
 }
 
 /**
- * Pick-up poses for the top box at `from` (cell * 4 + dir): facing it from a reachable orthogonal neighbour; for a
- * storage position, facing into its column from the column's front cell (a rack's front cell, a truck's door cell).
+ * Pick-up poses for the top box at `from` (cell * 4 + dir): facing it from a reachable orthogonal neighbour (never from
+ * a belt's button pad, where the action presses the button); for a storage position, facing into its column from the
+ * column's front cell (a rack's front cell, a truck's door cell). A box in a belt's exit (H2) comes back with the
+ * button first: only while the forklift reaches the button's pad (H2b), and then it is lifted off the input, from the
+ * input's front (its exits share it).
  */
 export function pickupStarts(grid: LevelGrid, region: Uint8Array, from: number): number[] {
   const starts: number[] = [];
   if (grid.isStorage(from)) {
+    if (grid.fedBy[from] >= 0 && !grid.pressFrom[from].some((cell) => region[cell] === 1)) return starts;
     const front = grid.front[from];
     if (region[front] === 1) starts.push(front * 4 + grid.inward[from]);
     return starts;
   }
   for (let dir = 0; dir < 4; dir++) {
     const approach = grid.step(from, (dir + 2) % 4);
-    if (approach >= 0 && region[approach] === 1) starts.push(approach * 4 + dir);
+    if (approach >= 0 && region[approach] === 1 && grid.pads[approach] === 0) starts.push(approach * 4 + dir);
   }
   return starts;
 }
@@ -554,12 +728,15 @@ export interface CarryDrops {
  * stack with room (not a locked box) that a forward step or a turn brings ahead, or into a storage column that a
  * forward step onto its front cell (facing into it) brings ahead: into any empty level of a shelves column, on top of a
  * stack column with room (a locked box included; through the door of a truck). A turn never puts the box into storage.
- * A start pose with the box inside a storage column (just lifted out of it) can only back straight out. Chains are the
- * cheapest ones, a step back (grid.reverse) counting double, so a chain only backs up when that saves driving.
+ * A start pose with the box inside a storage column (just lifted out of it) can only back straight out. The forklift
+ * drives over a belt's button pad but never drops while it stands there (the action would press the button): no drop
+ * leaves it on one. Chains are the cheapest ones, a step back (grid.reverse) counting double, so a chain only backs up
+ * when that saves driving.
  */
 export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stacks, starts: readonly number[]): CarryDrops {
   const links = grid.links;
   const solid = grid.solid;
+  const pads = grid.pads;
   const limit = grid.stackLimit;
   const reverse = grid.reverse;
   const parent = new Int32Array(grid.cellCount * 4).fill(-2);
@@ -590,6 +767,7 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
   const capacity = grid.capacity;
   const columns = grid.columns;
   const columnAtPose = grid.columnAtPose;
+  const feeds = grid.feeds;
   /** The pose's box is inside a storage column: on its front cell facing in (only a start pose: just lifted out of it). */
   const inside = (pose: number) => columnAtPose[pose] >= 0;
   const drops = new Map<number, number[]>();
@@ -599,7 +777,9 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
   const firstPose = new Int32Array(grid.posCount);
   const firstExtra = new Int32Array(grid.posCount);
   // Every recorded drop is a cell of the warehouse: the front of a reached pose is its own box's cell or free floor.
+  // `cell` is where the drop leaves the forklift: never a button pad.
   const record = (drop: number, cell: number, pose: number, extra: number) => {
+    if (pads[cell] === 1) return;
     const cells = cellsAt[drop];
     if (cells) cells.push(cell);
     else {
@@ -635,9 +815,14 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
         else if (stackable(ahead)) record(ahead, front, pose, front * 4 + dir);
         else {
           // Facing a storage column from behind its front cell: one step on loads it, into any empty level of a shelves
-          // column (the forks choose the level) or on top of a stack column with room.
+          // column (the forks choose the level) or on top of a stack column with room; through a belt's input, also into
+          // its exits, where the belt carries the box on (validDrop says which of them the box takes).
           const column = columnAtPose[front * 4 + dir];
-          if (column >= 0) for (const pos of columns[column].positions) if (stacks[pos].length < capacity[pos]) record(pos, front, pose, front * 4 + dir);
+          if (column >= 0)
+            for (const pos of columns[column].positions) {
+              if (stacks[pos].length < capacity[pos]) record(pos, front, pose, front * 4 + dir);
+              for (const exit of feeds[pos]) if (stacks[exit].length < capacity[exit]) record(exit, front, pose, front * 4 + dir);
+            }
         }
       }
       for (let turn = 1; turn < 4; turn += 2) {
@@ -666,6 +851,7 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
       return chainOf(firstPose[drop], firstExtra[drop]);
     },
     chainTo(drop: number, cell: number) {
+      if (cell >= 0 && cell < grid.cellCount && pads[cell] === 1) return undefined;
       if (grid.isStorage(drop)) {
         // Into storage: from the cell behind its column's front cell, one step on (the forklift ends on the front cell).
         const front = grid.front[drop];
@@ -695,9 +881,9 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
 
 /**
  * The undo test of the dead-end check: every carry pose (cell * 4 + dir, box ahead) from which the carrying rules of
- * carrySearch lead to a drop on `target` that leaves the forklift on a cell with `end[cell] === 1`. Same `occupancy` /
- * `stacks` as carrySearch (without the carried box). A pose whose front is occupied (a pick from the top of a stack)
- * can only be a starting pose, so nothing leads into it.
+ * carrySearch lead to a drop on `target` that leaves the forklift on a cell with `end[cell] === 1` (never a button
+ * pad, as there). Same `occupancy` / `stacks` as carrySearch (without the carried box). A pose whose front is occupied
+ * (a pick from the top of a stack) can only be a starting pose, so nothing leads into it.
  */
 export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stacks, target: number, end: Uint8Array): Uint8Array {
   const found = new Uint8Array(grid.cellCount * 4);
@@ -721,7 +907,7 @@ export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
   for (let dir = 0; dir < 4 && !grid.isStorage(target); dir++) {
     // `before` is the cell next to the target on the side the forklift comes from, facing `dir`.
     const before = grid.step(target, (dir + 2) % 4);
-    if (!free(before) || end[before] !== 1) continue;
+    if (!free(before) || end[before] !== 1 || grid.pads[before] === 1) continue;
     if (free(target)) {
       add(before * 4 + dir); // facing the free target: drop on it
     } else if (stackable) {
@@ -771,13 +957,25 @@ export interface Move {
 }
 
 /**
- * A drop the rules allow: not back where it was, nowhere full (a floor stack, a shelf, a stack column: capacity), not
- * into a shelf / plant / storage cell of the map, nor onto a locked zone box (by support: a shelf holds one box, and a
- * stack column takes its next level on a locked box).
+ * A drop of `box` (a code) the rules allow: not back where it was, nowhere full (a floor stack, a shelf, a stack column:
+ * capacity), not into a shelf / plant / storage cell of the map, nor onto a locked zone box (by support: a shelf holds
+ * one box, and a stack column takes its next level on a locked box). Conveyor belts (docs/CONVEYOR.md): a box set down
+ * on an empty input rides on into the exit its route gives it (routeOf), so it lands there: with a button (H2) any box
+ * (a wrong one parks there until the button brings it back), without one only a box that ends at its destined exit (a
+ * wrong one would never come back: the one move the model leaves out); with no route it stays on the input. Never onto a
+ * belt's button pad (H2b): no box rests there.
  */
-function validDrop(grid: LevelGrid, lifted: Stacks, from: number, drop: number): boolean {
+export function validDrop(grid: LevelGrid, lifted: Stacks, from: number, drop: number, box: string): boolean {
   if (drop === from || drop < 0 || drop >= grid.posCount || lifted[drop].length >= grid.capacity[drop]) return false;
-  return grid.isStorage(drop) || (grid.solid[drop] === 0 && !lockedAt(grid, lifted, drop));
+  const input = grid.fedBy[drop];
+  if (input >= 0) {
+    if (lifted[input].length !== 0 || routeOf(grid, lifted, input, box) !== drop) return false;
+    if (grid.pressFrom[drop].length > 0) return true;
+    const steps = grid.steps[drop];
+    return steps !== null && meets(steps[0], boxOfCode(box));
+  }
+  if (grid.feeds[drop].length > 0) return routeOf(grid, lifted, drop, box) === drop;
+  return grid.isStorage(drop) || (grid.solid[drop] === 0 && grid.pads[drop] === 0 && !lockedAt(grid, lifted, drop));
 }
 
 /** Compact, unique text of a state: the non-empty stacks by cell, then the reachable region (its lowest cell). */
@@ -785,7 +983,7 @@ function stateKey(layout: string, region: Uint8Array): string {
   return layout + String.fromCharCode(0x100 + region.indexOf(1));
 }
 
-/** Non-empty stacks as text: a cell marker (≥ U+0100) followed by its box codes (A–Y). */
+/** Non-empty stacks as text: a cell marker (≥ U+0100) followed by its box codes (A–Y); a belt's arrivals likewise. */
 function layoutOf(stacks: Stacks): string {
   let s = '';
   for (let c = 0; c < stacks.length; c++) if (stacks[c].length > 0) s += String.fromCharCode(0x100 + c) + stacks[c];
@@ -794,9 +992,11 @@ function layoutOf(stacks: Stacks): string {
 
 /**
  * The layout after moving the top box of `from` onto `drop` (both given as cells; `box` is that box's code): the
- * same text layoutOf would write for the new stacks, built by editing the two segments only.
+ * same text layoutOf would write for the new stacks (movedStacks), built by editing the two segments only (a move into
+ * or out of an exit of a belt with side exits, whose arrivals may change too, goes through the stacks).
  */
-function moveInLayout(layout: string, from: number, drop: number, box: string): string {
+function moveInLayout(grid: LevelGrid, layout: string, from: number, drop: number, box: string): string {
+  if (grid.arrivalsAt[from] >= 0 || grid.arrivalsAt[drop] >= 0) return layoutOf(movedStacks(grid, stacksOfLayout(layout, grid.entryCount), from, drop));
   // Take the box off the end of `from`'s segment (and the segment itself when it was the only box).
   const fromMark = String.fromCharCode(0x100 + from);
   const at = layout.indexOf(fromMark);
@@ -834,9 +1034,9 @@ function occupancyOfLayout(layout: string, cellCount: number): Int16Array {
   return occupancy;
 }
 
-/** Stacks of a layout, one entry per position (`posCount`). */
-function stacksOfLayout(layout: string, posCount: number): Stacks {
-  const stacks: Stacks = new Array<string>(posCount).fill('');
+/** Stacks of a layout (`entryCount` entries: LevelGrid.entryCount). */
+function stacksOfLayout(layout: string, entryCount: number): Stacks {
+  const stacks: Stacks = new Array<string>(entryCount).fill('');
   let cell = 0;
   for (let i = 0; i < layout.length; i++) {
     const code = layout.charCodeAt(i);
@@ -901,7 +1101,7 @@ export function greedySearch(grid: LevelGrid, stacks0: Stacks, forklift: number,
     expansions++;
 
     // One stacks array per expansion, edited in place for each move and put back.
-    const stacks = stacksOfLayout(node.layout, grid.posCount);
+    const stacks = stacksOfLayout(node.layout, grid.entryCount);
     const occupancy = occupancyOf(grid, stacks);
     const region = reachableFrom(grid, occupancy, node.forklift);
     const lowest = region.indexOf(1);
@@ -917,10 +1117,10 @@ export function greedySearch(grid: LevelGrid, stacks0: Stacks, forklift: number,
       if (floorFrom) occupancy[from] = stacks[from].length > 0 ? 0 : -1;
       const shift = regionShift(grid, occupancy, region, lowest, from);
       for (const [drop, cells] of carrySearch(grid, occupancy, stacks, starts).drops) {
-        if (!validDrop(grid, stacks, from, drop)) continue;
+        if (!validDrop(grid, stacks, from, drop, box)) continue;
         const placing = extendsZone(grid, stacks, drop, box);
         if (!options.allowParking && !placing) continue;
-        const layout = moveInLayout(node.layout, from, drop, box);
+        const layout = moveInLayout(grid, node.layout, from, drop, box);
         const quick = shift.lowestAfter(drop);
         const floorDrop = drop < grid.cellCount;
         const before = floorDrop ? occupancy[drop] : 0;
@@ -1419,7 +1619,7 @@ class MoveSearch {
 
   private occupied(stacks: Stacks): number[] {
     const cells: number[] = [];
-    for (let c = 0; c < stacks.length; c++) if (stacks[c].length > 0) cells.push(c);
+    for (let c = 0; c < this.grid.posCount; c++) if (stacks[c].length > 0) cells.push(c);
     return cells;
   }
 
@@ -1518,7 +1718,7 @@ class MoveSearch {
     /** Pushes the successors of `node` with low < f ≤ high, and the node again for the next f it can reach. */
     const expand = (node: StarNode, low: number, high: number) => {
       work++;
-      const stacks = stacksOfLayout(node.layout, grid.posCount);
+      const stacks = stacksOfLayout(node.layout, grid.entryCount);
       const occupied = this.occupied(stacks);
       const occupancy = occupancyOf(grid, stacks);
       const region = reachableFrom(grid, occupancy, node.forklift);
@@ -1579,7 +1779,7 @@ class MoveSearch {
         const fromTop = rest.length > prefixRest ? rest[rest.length - 1] : null;
         const fromOpen = stepsFrom && prefixRest === rest.length && rest.length < stepsFrom.length ? stepsFrom[rest.length] : null;
         for (const [drop, cells] of carrySearch(grid, occupancy, stacks, pickupStarts(grid, region, from)).drops) {
-          if (!validDrop(grid, stacks, from, drop)) continue;
+          if (!validDrop(grid, stacks, from, drop, box)) continue;
           const extendsIt = extendsZone(grid, stacks, drop, box);
           const placed = placedLifted + (extendsIt ? 1 : 0);
           const sum = sumLifted + (extendsIt ? 0 : this.costOf(box, drop));
@@ -1668,7 +1868,7 @@ class MoveSearch {
         continue;
       }
       work++;
-      const layout = moveInLayout(entry.parent.layout, entry.move.from, entry.move.drop, topOfLayout(entry.parent.layout, entry.move.from));
+      const layout = moveInLayout(grid, entry.parent.layout, entry.move.from, entry.move.drop, topOfLayout(entry.parent.layout, entry.move.from));
       const cell = entry.move.after!;
       const pair = layout + String.fromCharCode(0x100 + cell);
       if (seen.has(pair)) continue;
@@ -1785,7 +1985,7 @@ export interface DeadEndResult {
 }
 
 /** Applies one move in the model (the replay rules); null when it cannot be made. */
-function applyMove(grid: LevelGrid, stacks: Stacks, forklift: number, move: Move): { stacks: Stacks; forklift: number } | null {
+export function applyMove(grid: LevelGrid, stacks: Stacks, forklift: number, move: Move): { stacks: Stacks; forklift: number } | null {
   const { from, drop, after } = move;
   if (from < 0 || from >= grid.posCount || !canLift(grid, stacks, from)) return null;
   const occupancy = occupancyOf(grid, stacks);
@@ -1793,9 +1993,8 @@ function applyMove(grid: LevelGrid, stacks: Stacks, forklift: number, move: Move
   const lifted = lift(stacks, from);
   if (from < grid.cellCount) occupancy[from] = lifted[from].length > 0 ? 0 : -1;
   const cells = carrySearch(grid, occupancy, lifted, pickupStarts(grid, region, from)).drops.get(drop);
-  if (!cells || !validDrop(grid, lifted, from, drop) || (after !== undefined && !cells.includes(after))) return null;
-  lifted[drop] += stacks[from].slice(-1);
-  return { stacks: lifted, forklift: after ?? cells[0] };
+  if (!cells || !validDrop(grid, lifted, from, drop, stacks[from].slice(-1)) || (after !== undefined && !cells.includes(after))) return null;
+  return { stacks: movedStacks(grid, stacks, from, drop), forklift: after ?? cells[0] };
 }
 
 /**
@@ -1863,9 +2062,8 @@ export function deadEnds(level: LevelData, options: DeadEndOptions = {}): DeadEn
       // Poses from which the box can be carried back onto `from`, leaving the forklift in this state's region.
       const back = carryBackTo(grid, occupancy, lifted, from, state.region);
       for (const [drop, cells] of drops) {
-        if (!validDrop(grid, lifted, from, drop)) continue;
-        const next = lifted.slice();
-        next[drop] += box;
+        if (!validDrop(grid, lifted, from, drop, box)) continue;
+        const next = movedStacks(grid, state.stacks, from, drop);
         const floorDrop = drop < grid.cellCount;
         const before = floorDrop ? occupancy[drop] : 0;
         if (floorDrop) occupancy[drop] = 0;

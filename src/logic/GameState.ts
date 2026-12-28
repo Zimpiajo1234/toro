@@ -1,5 +1,6 @@
 import { angleDelta, approach, clamp, degToRad, wrapAngle } from '../core/math';
 import {
+  TINES,
   cellToWorld,
   type BoxState,
   type ForkliftState,
@@ -15,8 +16,10 @@ import {
 import { criteriaOf, cueOf, fitsLevel, levelDestinies, sameKind, symbolOf } from '../core/sorting';
 import { FACING_X, columnFrame, inwardHeading } from '../core/racks';
 import { hasStorage, storageSlotsOf } from '../core/storage';
+import { conveyorsOf, hasBeltButtons } from '../core/conveyors';
 import { GAME_CONFIG, type GameConfig } from '../config';
-import { CollisionWorld, pointRectDistance } from './collision';
+import { CollisionWorld, SOLID_TOP_EPSILON, pointRectDistance } from './collision';
+import { CONVEYOR, ConveyorSystem, buttonRefusal, onButtonPad, type ConveyorHost } from './conveyor';
 import { forkRiseRate } from './forkRise';
 import { ForkliftController, MOVE_EPSILON } from './forklift';
 import { LevelGrid } from './grid';
@@ -103,7 +106,7 @@ export class GameState {
   /** Per storage column (access `front`): the level its slot was opened at for the load (-1 = closed). */
   private openLevels = new Int8Array(0);
   /** The hint's storage object, reused (hint.storage points at it or is null). */
-  private readonly storageHint: StorageHint = { unitId: '', skin: 'rack', column: 0, levels: 1, level: 0, slotId: '', ready: false };
+  private readonly storageHint: StorageHint = { unitId: '', skin: 'rack', column: 0, levels: 1, level: 0, slotId: null, ready: false };
   /**
    * The level has storage (core/storage hasStorage): it follows the target rules of docs/STORAGE.md (destinies, locks,
    * soft buzz) and F / V step the forks at its units (elsewhere they do nothing, as before).
@@ -114,6 +117,28 @@ export class GameState {
    * snapshot.moves (see countMove).
    */
   private readonly origin = { x: -1, z: -1, level: 0, slotId: null as string | null };
+  /**
+   * The empty tines' circle (core/types TINES; logic/collision TineCircle): its centre this far ahead of the body centre,
+   * round their tips. A solid base (a belt's table, docs/STORAGE.md «Nivel base») meets it below its top, and while it
+   * reaches over one the forks keep their level (forksOverSolid).
+   */
+  private readonly tineAhead: number;
+  private readonly tineRadius: number;
+  /** Conveyor belts (docs/CONVEYOR.md; none in most levels): a box set down on an input rides into one of its exits. */
+  private readonly belts: ConveyorSystem;
+  /** What the belts call back (built once: nothing allocated per frame). */
+  private readonly beltHost: ConveyorHost = {
+    started: (belt) => this.beltStarted(belt),
+    diverted: (belt) => this.beltDiverted(belt),
+    arrived: (belt, box, exit) => this.deliver(belt, box, exit),
+    returned: (belt, box) => this.returned(belt, box),
+  };
+  /**
+   * Per belt (level.conveyors order): the world centre of its button's pad (H2b), or null for a belt without one;
+   * `hasButtons` = some belt has one (the hint names the button stood on: InteractionHint.button).
+   */
+  private readonly buttonCentres: (Vec2 | null)[];
+  private readonly hasButtons: boolean;
 
   constructor(level: LevelData, config: GameConfig = GAME_CONFIG) {
     this.config = config;
@@ -203,18 +228,26 @@ export class GameState {
 
     this.world = CollisionWorld.fromLevel(level, config.box.size);
     this.world.setBoxes(boxes);
-    this.driver = new ForkliftController(forklift, this.world, config.forklift);
+    // The tines' tips stand TINES.tip box sizes past the fork point; the circle hugs them, as wide as the pair.
+    this.tineRadius = TINES.spread + TINES.width / 2;
+    this.tineAhead = config.forklift.forkReach + TINES.tip * config.box.size - this.tineRadius;
+    this.driver = new ForkliftController(forklift, this.world, config.forklift, { ahead: this.tineAhead, radius: this.tineRadius });
     this.motion.x = forklift.pos.x;
     this.motion.z = forklift.pos.z;
     this.motion.heading = forklift.heading;
     this.interaction = new Interaction(level, config, forklift, boxes, zones, this.grid, this.world, this.aim);
+    this.belts = new ConveyorSystem(level, this.grid);
+    this.buttonCentres = conveyorsOf(level).map((c) => (c.button ? cellToWorld(c.button, size) : null));
+    this.hasButtons = hasBeltButtons(level);
     this.snapshot = {
       level,
       forklift,
       boxes,
       zones,
       storageSlots,
-      hint: { targetBoxId: null, dropCell: null, dropZoneId: null, dropLevel: 0, storage: null },
+      conveyors: this.belts.states,
+      // A level with a belt button also says which one the action presses (none in every other level: as before).
+      hint: { targetBoxId: null, dropCell: null, dropZoneId: null, dropLevel: 0, storage: null, ...(this.hasButtons ? { button: null } : {}) },
       completed: false,
       progress: { satisfied: 0, total: zones.length + storageSlots.filter((slot) => slot.accepts !== null).length },
       moves: 0,
@@ -260,8 +293,9 @@ export class GameState {
     const driving = Math.abs(throttle) > MOVE_EPSILON || Math.abs(steer) > MOVE_EPSILON;
     const moving = moveX * moveX + moveZ * moveZ > MOVE_EPSILON * MOVE_EPSILON;
     // A load inside a storage opening (a rack slot, a dock door: only ever the one of the column the rig works at, as
-    // the aim saw it at the end of last frame; a box just lifted out of it counts at once): straight in or out only.
-    if (this.grid.columns.length > 0) this.driver.setHeadingLock(this.loadInOpening());
+    // the aim saw it at the end of last frame; a box just lifted out of it counts at once), or the empty tines reaching
+    // over a solid base (a belt's input on its table): straight in or out only.
+    if (this.grid.columns.length > 0) this.driver.setHeadingLock(this.loadInOpening() || (this.carriedIndex < 0 && this.forksOverSolid() >= 0));
     if (driving) this.lastInputWasDrive = true;
     else if (moving) this.lastInputWasDrive = false;
     if (driving || (!moving && this.lastInputWasDrive)) this.driver.stepDrive(step, throttle, steer);
@@ -270,6 +304,9 @@ export class GameState {
     if (this.grid.stackLimit > 1) this.trackMotion(step, driving ? throttle : moving ? this.moveThrottle(moveX, moveZ) : 0);
     const f = snap.forklift;
     f.forkLift = approach(f.forkLift, f.carrying ? 1 : 0, this.config.forklift.forkLiftSpeed * step);
+    // Conveyor belts: a settled box starts riding, a riding one moves on, one that arrives rests in its end exit (which
+    // may complete the level). Before the hint, which sees an input free again at once.
+    if (this.belts.count > 0) this.belts.update(step, snap.boxes, this.beltHost);
     this.refreshHint();
     this.stepForkHeight(step);
     this.refreshLoadPassage();
@@ -283,6 +320,12 @@ export class GameState {
   }
 
   private act(): void {
+    // Standing on a belt's button (docs/CONVEYOR.md H2b), the action presses it, the forks empty or carrying.
+    const button = this.standingOnButton();
+    if (button >= 0) {
+      this.pressButton(button);
+      return;
+    }
     if (this.carriedIndex >= 0) {
       const box = this.snapshot.boxes[this.carriedIndex];
       if (this.interaction.findDrop(box, this.drop)) this.dropCarried(this.drop);
@@ -300,9 +343,9 @@ export class GameState {
     const fromZoneId = box.zoneId;
     const fromLevel = box.level;
     const cell = box.cell;
-    // Out of storage (any skin): the column it rests in and its slot there.
+    // Out of storage (any skin): the column it rests in and its slot there (at its level, counted from the floor).
     const column = box.slotId !== null && cell ? this.grid.columnAt(cell.x, cell.z) : -1;
-    const from = column >= 0 ? this.snapshot.storageSlots[this.grid.columns[column].firstSlot + fromLevel] : null;
+    const from = column >= 0 ? (this.snapshot.storageSlots[this.grid.slotOf(column, fromLevel)] ?? null) : null;
     const fromWas = from !== null && from.satisfied;
     let released: ZoneState | null = null;
     let restored: ZoneState | null = null;
@@ -437,12 +480,13 @@ export class GameState {
     const snap = this.snapshot;
     const index = this.carriedIndex;
     const box = snap.boxes[index];
-    const { cell, firstSlot } = this.grid.columns[column];
+    const { cell } = this.grid.columns[column];
     box.carried = false;
     box.cell = { x: cell.x, z: cell.z };
     box.zoneId = null;
     box.level = this.grid.putBox(column, level, index);
-    const state = snap.storageSlots[firstSlot + box.level];
+    const slot = this.grid.slotOf(column, box.level);
+    const state = snap.storageSlots[slot];
     box.pos.x = state.pos.x;
     box.pos.z = state.pos.z;
     box.slotId = state.id;
@@ -453,6 +497,16 @@ export class GameState {
     this.refreshLoadPassage();
     this.refreshStoragePassage();
     this.countMove(box);
+    // A belt's input (docs/CONVEYOR.md): the box rides on into the exit its route gives it (H3: the first free side exit
+    // whose cue fits it, else the end one), held out of reach until it gets there; with no route it stays here instead,
+    // pickable again, with the soft buzz (beltBlocked).
+    const belt = this.belts.atInput(column);
+    const exit = belt >= 0 ? this.belts.routeFor(belt, box, (s) => this.grid.slotBox(s) >= 0) : -1;
+    const waits = belt >= 0 && exit < 0;
+    if (exit >= 0) {
+      this.grid.seal(slot, true);
+      this.belts.load(belt, exit, index, box.id);
+    }
 
     const progress = this.recountProgress();
     const drop: BoxDropped = {
@@ -472,7 +526,185 @@ export class GameState {
     // level below that is not satisfied); «libre» slots never.
     if (state.accepts !== null && !state.satisfied) drop.wrongTarget = true;
     this.emit(drop);
+    if (waits) this.emit({ type: 'beltBlocked', conveyorId: snap.conveyors[belt].id, boxId: box.id });
     if (progress.satisfied === progress.total) {
+      snap.completed = true;
+      this.emit({ type: 'levelComplete' });
+    }
+  }
+
+  /**
+   * Belt `belt` starts carrying its box (it has settled on the input; or its button sent it back, from its exit): the
+   * run's length, for the audio's hum.
+   */
+  private beltStarted(belt: number): void {
+    const state = this.snapshot.conveyors[belt];
+    const started: Extract<GameEvent, { type: 'beltStarted' }> = {
+      type: 'beltStarted',
+      conveyorId: state.id,
+      boxId: state.boxId ?? '',
+      runSec: this.belts.runSecOf(belt),
+      rampSec: CONVEYOR.rampSec,
+    };
+    if (state.direction < 0) started.reverse = true;
+    this.emit(started);
+  }
+
+  /** Belt `belt`'s box starts turning off the belt into its side exit (H3): the audio's soft «clac». */
+  private beltDiverted(belt: number): void {
+    const { id, boxId, exitSlotId } = this.snapshot.conveyors[belt];
+    this.emit({ type: 'beltDiverted', conveyorId: id, boxId: boxId ?? '', slotId: exitSlotId ?? '' });
+  }
+
+  /**
+   * The belt whose button (docs/CONVEYOR.md H2b) the action presses now, or -1: the forklift stands on its pad, its body
+   * centre inside the pad's cell (logic/conveyor onButtonPad: BUTTON_PAD.margin in from each edge), whatever its heading
+   * and with the forks empty or carrying. There the action is the press and nothing else: no box is ever picked or set
+   * down from the pad (nor onto it: Interaction.findDrop).
+   */
+  private standingOnButton(): number {
+    if (!this.hasButtons) return -1;
+    const p = this.snapshot.forklift.pos;
+    for (let b = 0; b < this.buttonCentres.length; b++) {
+      const centre = this.buttonCentres[b];
+      if (centre && onButtonPad(p.x, p.z, centre)) return b;
+    }
+    return -1;
+  }
+
+  /**
+   * The button of belt `belt` is pressed (docs/CONVEYOR.md H2): no box move. With the belt at rest, its input's slot
+   * empty and nothing of the forklift in it (forksInInput), the last box that reached one of its exits without being
+   * locked there (LIFO) comes back: out of that exit's slot, into the input's, sealed while the belt runs back with it
+   * (ConveyorSystem.reverse), the input shut for the empty tines too (H2c: CollisionWorld.shutBase, so they never reach
+   * in under it); it was never satisfying anything there, so «Quedan N» and the progress stay as they are, and nothing
+   * completes. Otherwise nothing moves (`beltButton` with its reason: the soft «no»).
+   */
+  private pressButton(belt: number): void {
+    const snap = this.snapshot;
+    const belts = this.belts;
+    const conveyorId = snap.conveyors[belt].id;
+    const reason = buttonRefusal({
+      busy: !belts.isIdle(belt),
+      inputTaken: this.grid.slotBox(belts.inputSlotOf(belt)) >= 0,
+      forksInInput: this.forksInInput(belt),
+      returnable: belts.returnableCount(belt),
+    });
+    belts.pressed(belt, reason === null);
+    if (reason !== null) {
+      this.emit({ type: 'beltButton', conveyorId, accepted: false, reason });
+      return;
+    }
+    const index = belts.takeLast(belt);
+    const box = snap.boxes[index];
+    const cell = box.cell!;
+    const fromSlotId = box.slotId!;
+    const exit = this.grid.columnAt(cell.x, cell.z);
+    this.grid.takeBox(exit, box.level);
+    // Into the input's slot at once (sealed: never picked, nothing set down there while it rides back); it rides from
+    // where it rests (`pos`, the exit's centre).
+    const input = belts.inputOf(belt);
+    const slot = belts.inputSlotOf(belt);
+    const { cell: inputCell, baseLevel } = this.grid.columns[input];
+    box.level = this.grid.putBox(input, baseLevel, index);
+    this.grid.seal(slot, true);
+    box.cell = { x: inputCell.x, z: inputCell.z };
+    box.slotId = snap.storageSlots[slot].id;
+    this.refreshColumn(exit);
+    this.refreshColumn(input);
+    this.recountProgress();
+    belts.reverse(belt, exit, index, box.id);
+    this.world.shutBase(input, true);
+    this.emit({ type: 'beltButton', conveyorId, accepted: true, boxId: box.id, fromSlotId });
+  }
+
+  /**
+   * Anything of the forklift occupies belt `belt`'s input slot, where the box its button brings back lands
+   * (docs/CONVEYOR.md H2c): the carried load (its collider) or the empty tines (their circle) reaching into the input's
+   * cell (deeper than touching) with the forks at its base level or higher, over its table top. Tines reaching into the
+   * cell below it, from a side (they pass a table's sides as a wall's, decision U), leave the slot clear: they are in
+   * the table's base, and the box rides back over them.
+   */
+  private forksInInput(belt: number): boolean {
+    const input = this.belts.inputOf(belt);
+    const f = this.snapshot.forklift;
+    if (f.forkHeight < this.grid.columns[input].baseLevel - SOLID_TOP_EPSILON) return false;
+    const c = this.columnCenters[input];
+    let x: number;
+    let z: number;
+    let r: number;
+    if (this.carriedIndex >= 0) {
+      const load = this.snapshot.boxes[this.carriedIndex].pos;
+      x = load.x;
+      z = load.z;
+      r = this.config.forklift.carriedBoxRadius;
+    } else {
+      x = f.pos.x + Math.sin(f.heading) * this.tineAhead;
+      z = f.pos.z + Math.cos(f.heading) * this.tineAhead;
+      r = this.tineRadius;
+    }
+    return pointRectDistance(x, z, c.x - 0.5, c.z - 0.5, c.x + 0.5, c.z + 0.5) < r - SOLID_TOP_EPSILON;
+  }
+
+  /**
+   * Belt `belt` ran back (H2) with its box (`index`): it rests on the input again, at its centre, unsealed (and open to
+   * the tines again, H2c), a box like any other there (pickable at the input's level). No box move, no target: nothing
+   * completes.
+   */
+  private returned(belt: number, index: number): void {
+    const snap = this.snapshot;
+    const box = snap.boxes[index];
+    const input = this.belts.inputOf(belt);
+    const slot = this.belts.inputSlotOf(belt);
+    const state = snap.storageSlots[slot];
+    this.grid.seal(slot, false);
+    this.world.shutBase(input, false);
+    box.pos.x = state.pos.x;
+    box.pos.z = state.pos.z;
+    this.refreshColumn(input);
+    this.emit({ type: 'beltReturned', conveyorId: snap.conveyors[belt].id, boxId: box.id, slotId: state.id, skin: state.skin, level: box.level });
+  }
+
+  /**
+   * Belt `belt`'s box (`index`) reached its exit, the end one or a side one (`output`, its storage column;
+   * docs/CONVEYOR.md): out of the input's slot (unsealed, free for the next box) into the exit's, where it rests (the
+   * forklift never picks there). Its slot is satisfied only by its destined box, which locks there for good; any other
+   * box on an exit with a cue is a wrong target (the soft buzz) and, like any box on a «libre» one, waits there for the belt's button (H2), the last one first. No box move: the drop on
+   * the input was counted. The last target satisfied completes the level, as a drop would.
+   */
+  private deliver(belt: number, index: number, output: number): void {
+    const snap = this.snapshot;
+    const box = snap.boxes[index];
+    const input = this.belts.inputOf(belt);
+    // It rode at its input's level (box.level) and rests at its exit's: each its belt's height there.
+    this.grid.takeBox(input, box.level);
+    this.grid.seal(this.belts.inputSlotOf(belt), false);
+    const { cell, baseLevel, firstSlot } = this.grid.columns[output];
+    box.level = this.grid.putBox(output, baseLevel, index);
+    const state = snap.storageSlots[firstSlot];
+    box.cell = { x: cell.x, z: cell.z };
+    box.pos.x = state.pos.x;
+    box.pos.z = state.pos.z;
+    box.slotId = state.id;
+    this.refreshColumn(input);
+    this.refreshColumn(output);
+    // Not locked there (a wrong box on an exit with a cue, any box on a «libre» one): its button may bring it back (H2).
+    if (!box.locked) this.belts.keep(belt, index);
+    const progress = this.recountProgress();
+    const delivered: Extract<GameEvent, { type: 'beltDelivered' }> = {
+      type: 'beltDelivered',
+      conveyorId: snap.conveyors[belt].id,
+      boxId: box.id,
+      slotId: state.id,
+      skin: state.skin,
+      correct: state.satisfied,
+      recipeLength: state.accepts !== null ? 1 : 0,
+      satisfiedCount: progress.satisfied,
+      total: progress.total,
+    };
+    if (state.accepts !== null && !state.satisfied) delivered.wrongTarget = true;
+    this.emit(delivered);
+    if (!snap.completed && progress.satisfied === progress.total) {
       snap.completed = true;
       this.emit({ type: 'levelComplete' });
     }
@@ -491,16 +723,17 @@ export class GameState {
     const boxes = this.snapshot.boxes;
     const stack = column.support === 'stack' ? this.grid.stackAt(column.cell.x, column.cell.z) : null;
     let right = true;
-    for (let level = 0; level < column.levels; level++) {
-      const slot = slots[column.firstSlot + level];
+    // Its slots bottom → top (the k-th from its base level).
+    for (let k = 0; k < column.levels; k++) {
+      const slot = slots[column.firstSlot + k];
       let box: BoxState | null;
       if (stack) {
-        box = level < stack.length ? boxes[stack[level]] : null;
+        box = k < stack.length ? boxes[stack[k]] : null;
         slot.satisfied = right && box !== null && slot.destined !== null && sameKind(slot.destined, box);
-        slot.loadable = right && level === stack.length;
+        slot.loadable = right && k === stack.length;
         right = slot.satisfied;
       } else {
-        const bi = this.grid.slotBox(column.firstSlot + level);
+        const bi = this.grid.slotBox(column.firstSlot + k);
         box = bi >= 0 ? boxes[bi] : null;
         slot.satisfied = box !== null && slot.destined !== null && sameKind(slot.destined, box);
         slot.loadable = box === null;
@@ -517,12 +750,14 @@ export class GameState {
    * Levels with storage: which storage column the rig works at, by its access (STORAGE_ACCESS). Facing one (heading, fork
    * point beside its centre line and near its face; through a door also the body in line with its door cell) engages it;
    * an engaged column holds within looser margins so a small wobble does not flicker the hint or drop the forks (it
-   * keeps its selected level, so the forks stay up); leaving them resets the selection to the bottom level and the forks
-   * go back to automatic, as on the floor. Arriving at another unit starts at its bottom level; sliding along the same
-   * unit keeps it. The accesses are tried in STORAGE_ACCESS order (a rack before a truck), facing a column before holding
-   * the old one. Then StorageAim: the column pick / drop act on (the forks at the selected level, the fork point deep
-   * enough), that level, and whether nothing may be dropped yet (the forks on their way to the selected level; the load
-   * in a doorway short of the reach or with the forks away from that level).
+   * keeps its selected level, so the forks stay up); leaving them resets the selection to level 0 and the forks go back
+   * to automatic, as on the floor. Arriving at another unit starts at level 0, the floor's (nothing automatic: the slot
+   * of a unit standing higher, a belt's input on its table, is raised to with F, docs/STORAGE.md «Nivel base»); sliding
+   * along the same unit keeps it. The levels go up to the column's top slot. The accesses are tried in STORAGE_ACCESS
+   * order (a rack before a truck), facing a column before holding the old one. Then StorageAim: the column pick / drop
+   * act on (the forks at the selected level, the fork point deep enough), that level, and whether nothing may be
+   * dropped yet (the forks on their way to the selected level; the load in a doorway short of the reach or with the
+   * forks away from that level).
    */
   private refreshStorageAim(): void {
     const aim = this.aim;
@@ -539,6 +774,8 @@ export class GameState {
     let depth = 0;
     for (const kind of STORAGE_ACCESS_ORDER) {
       const row = STORAGE_ACCESS[kind];
+      // A belt's exit: only its belt fills it.
+      if (!row.engages) continue;
       let best = -1;
       let bestScore = Infinity;
       for (let c = 0; c < columns.length; c++) {
@@ -569,11 +806,14 @@ export class GameState {
     } else if (engaged < 0) this.forkLevel = 0;
     this.engaged = engaged;
     this.facing = facing;
-    if (engaged >= 0) this.forkLevel = clamp(this.forkLevel, 0, columns[engaged].levels - 1);
+    if (engaged >= 0) this.forkLevel = clamp(this.forkLevel, 0, this.grid.topLevel(engaged));
     const row = engaged >= 0 ? STORAGE_ACCESS[columns[engaged].access] : null;
     const carrying = this.carriedIndex >= 0;
-    // The forks act on the column only once they stand at its selected level (the tines / the load fit its opening).
-    const atLevel = Math.abs(f.forkHeight - this.forkLevel) <= LOAD_PASS_CLEARANCE;
+    // The forks act on the column only once they stand at its selected level (the tines / the load fit its opening), and
+    // never below its base level: under it the unit is solid (a belt's table), so the load waits at its face until the
+    // forks are up over it (docs/STORAGE.md «Nivel base»).
+    const base = engaged >= 0 ? columns[engaged].baseLevel : 0;
+    const atLevel = Math.abs(f.forkHeight - this.forkLevel) <= LOAD_PASS_CLEARANCE && f.forkHeight >= base - SOLID_TOP_EPSILON;
     const acting = row !== null && (facing || row.actsHeld) && atLevel;
     aim.column = row !== null && acting && depth >= row.pickReach ? engaged : -1;
     aim.level = this.forkLevel;
@@ -608,8 +848,9 @@ export class GameState {
 
   /**
    * Levels with storage: which storage columns' openings the carried load may pass (CollisionWorld.setOpen), by access.
-   * `front` (a rack column): the aimed column opens once the forks stand at the selected level and that slot is empty,
-   * and stays open while the load is in its cell at that level (it never turns solid around the load: the level is
+   * `front` (a rack column): the aimed column opens once the forks stand at the selected level and that slot is empty
+   * (below a unit's base level there is no slot: a belt's table face stays shut, like a full slot), and stays open
+   * while the load is in its cell at that level (it never turns solid around the load: the level is
    * locked once the load is in, and a load only just reaching into a column that closes is eased out, see
    * closeOpening); every other column blocks the load like a shelf. Inside, the load meets the slot's back panel and side
    * uprights, so it goes in and out straight. The body never enters. `door` (a truck column): the column the rig faces
@@ -629,6 +870,8 @@ export class GameState {
     const aim = this.aim;
     const forkHeight = this.snapshot.forklift.forkHeight;
     for (let c = 0; c < columns.length; c++) {
+      // A belt's exit never opens for the load (its cell is a static obstacle: CollisionWorld.fromLevel).
+      if (columns[c].access === 'belt') continue;
       if (columns[c].access === 'door') {
         let opens = false;
         if (load) {
@@ -646,7 +889,8 @@ export class GameState {
         continue;
       }
       let level = -1;
-      if (c === aim.column && this.grid.slotBox(this.grid.slotOf(c, aim.level)) < 0) level = aim.level;
+      const slot = c === aim.column ? this.grid.slotOf(c, aim.level) : -1;
+      if (slot >= 0 && this.grid.slotBox(slot) < 0) level = aim.level;
       else if (open[c] >= 0 && Math.abs(forkHeight - open[c]) <= LOAD_PASS_CLEARANCE) {
         const cell = world.opening(c);
         if (pointRectDistance(load.x, load.z, cell.minX, cell.minZ, cell.maxX, cell.maxZ) < r + LOAD_NEAR_MARGIN) level = open[c];
@@ -701,14 +945,17 @@ export class GameState {
 
   /**
    * F / V, wheel, gamepad X / B: one level up or down at the storage column the rig works at, any unit (hint.storage:
-   * not while it lifts a floor box there), never through a board (a load inside a rack slot keeps its level) and never
-   * down into the boxes of a stack (a truck bed) the load is over.
+   * not while it lifts a floor box there), from level 0 up to its top slot (below a unit's base level, its solid face:
+   * a belt's table), never through a board (a load inside a rack slot keeps its level), never through a solid base (the
+   * empty tines or a load reaching over a belt's table, or the empty tines in its base from a side, H2c: the rig backs
+   * out first) and never down into the boxes of a stack (a truck bed) the load is over.
    */
   private stepForkLevel(step: -1 | 1): void {
     const engaged = this.engaged;
     if (engaged < 0 || !this.atColumn()) return;
     if (this.grid.columns[engaged].support === 'shelves' && this.loadInOpening()) return;
-    const level = clamp(this.forkLevel + step, 0, this.grid.columns[engaged].levels - 1);
+    if (this.forksOverSolid() >= 0 || this.tinesInSolid()) return;
+    const level = clamp(this.forkLevel + step, 0, this.grid.topLevel(engaged));
     if (level === this.forkLevel || this.sinksIntoStack(engaged, level)) return;
     this.forkLevel = level;
     // A rack slot open for the load at the old level closes now, before the rig moves (a load just reaching in is eased
@@ -722,6 +969,40 @@ export class GameState {
   }
 
   /**
+   * The top (levels) of the solid base the forks reach over (docs/STORAGE.md «Nivel base»: a belt's input on its
+   * table), standing at or over it: the carried load (its collider) or the empty tines (their circle) inside its cell;
+   * -1 = none (always, in a level without one). While they do, F / V do nothing (stepForkLevel), the forks never sink
+   * below its top (stepForkHeight) and empty tines keep their heading (a load inside an opening already does): the rig
+   * backs out first. Below its top the solid base keeps them out (collision TineCircle, the shut cell).
+   */
+  private forksOverSolid(): number {
+    if (!this.world.hasSolidBases) return -1;
+    const f = this.snapshot.forklift;
+    if (this.carriedIndex >= 0) {
+      const load = this.snapshot.boxes[this.carriedIndex].pos;
+      return this.world.solidTopUnder(load.x, load.z, this.config.forklift.carriedBoxRadius, f.forkHeight);
+    }
+    const x = f.pos.x + Math.sin(f.heading) * this.tineAhead;
+    const z = f.pos.z + Math.cos(f.heading) * this.tineAhead;
+    return this.world.solidTopUnder(x, z, this.tineRadius, f.forkHeight);
+  }
+
+  /**
+   * The empty tines (their circle) reach into the cell of a solid base below its top: in from one of its sides, through
+   * its closed base (they pass a belt table's sides as a wall's, docs/CONVEYOR.md decision U). While they do, the forks
+   * never rise (stepForkHeight) and F / V do nothing (stepForkLevel), so they never come up through its top into its
+   * slot (H2c: a box a belt's button brings back never meets them there); the rig backs out first. False in a level
+   * without solid bases, and while carrying (the load meets a shut cell whole).
+   */
+  private tinesInSolid(): boolean {
+    if (!this.world.hasSolidBases || this.carriedIndex >= 0) return false;
+    const f = this.snapshot.forklift;
+    const x = f.pos.x + Math.sin(f.heading) * this.tineAhead;
+    const z = f.pos.z + Math.cos(f.heading) * this.tineAhead;
+    return this.world.inSolidBase(x, z, this.tineRadius, f.forkHeight);
+  }
+
+  /**
    * Forks set to `level` at stack column `c` (a truck bed) would take the carried load down into the boxes it is over or
    * against (its drawn square or its collider on the column's stack, lower than its top): lifted off them, or brought
    * in at their height.
@@ -731,7 +1012,7 @@ export class GameState {
     if (column.support !== 'stack' || this.carriedIndex < 0) return false;
     const { x, z } = column.cell;
     const base = this.grid.baseAt(x, z);
-    if (base < 0 || level >= this.grid.height(x, z)) return false;
+    if (base < 0 || level - column.baseLevel >= this.grid.height(x, z)) return false;
     const { boxes, forklift } = this.snapshot;
     const load = boxes[this.carriedIndex].pos;
     return this.loadNear(load.x, load.z, forklift.heading, boxes[base].pos, true);
@@ -799,12 +1080,22 @@ export class GameState {
     hint.targetBoxId = null;
     hint.dropLevel = 0;
     hint.storage = null;
+    if (this.hasButtons) hint.button = null;
     if (snap.completed) {
       hint.dropCell = null;
       hint.dropZoneId = null;
       return;
     }
     this.refreshStorageAim();
+    // Standing on a belt's button (H2b): the action presses it, so nothing would be picked or dropped now.
+    const button = this.standingOnButton();
+    if (button >= 0) {
+      hint.button = snap.conveyors[button].id;
+      hint.dropCell = null;
+      hint.dropZoneId = null;
+      this.pickLevel = 0;
+      return;
+    }
     if (this.carriedIndex < 0) {
       const target = this.interaction.findPickTarget();
       hint.targetBoxId = target >= 0 ? snap.boxes[target].id : null;
@@ -832,20 +1123,22 @@ export class GameState {
 
   /**
    * hint.storage while the rig is at a storage column (any unit) and not lifting a floor box there (null otherwise):
-   * the level chosen there; `ready` = the action works on it.
+   * the level chosen there and its slot (none below the unit's base level: a belt's table face); `ready` = the action
+   * works on it.
    */
   private fillStorageHint(ready: boolean): void {
     const engaged = this.engaged;
     if (engaged < 0) return;
     const column = this.grid.columns[engaged];
     const level = this.forkLevel;
+    const slot = this.grid.slotOf(engaged, level);
     const h = this.storageHint;
     h.unitId = column.unitId;
     h.skin = column.skin;
     h.column = column.column;
-    h.levels = column.levels;
+    h.levels = this.grid.topLevel(engaged) + 1;
     h.level = level;
-    h.slotId = this.snapshot.storageSlots[column.firstSlot + level].id;
+    h.slotId = slot >= 0 ? this.snapshot.storageSlots[slot].id : null;
     h.ready = ready;
     this.snapshot.hint.storage = h;
   }
@@ -909,7 +1202,9 @@ export class GameState {
   /**
    * Carriage height in stack levels: toward the drop height while carrying, the target box's level while empty.
    * Discrete targets, reached at a steady rate that is slower the higher the forks go (always 0 in classic levels).
-   * Never below what clearLevel asks for, so neither the load nor the empty forks sink into a stack.
+   * Never below what clearLevel asks for, so neither the load nor the empty forks sink into a stack, never below a
+   * solid base the forks reach over (a belt's table: forksOverSolid), even once the level is complete, and never up
+   * while the empty tines are in a solid base below its top (tinesInSolid, H2c).
    */
   private stepForkHeight(dt: number): void {
     const snap = this.snapshot;
@@ -923,6 +1218,8 @@ export class GameState {
       else if (this.carriedIndex >= 0) target = Math.max(snap.hint.dropCell ? snap.hint.dropLevel : 0, this.clearLevel(true));
       else target = snap.hint.targetBoxId ? this.pickLevel : this.clearLevel(false);
     }
+    target = Math.max(target, this.forksOverSolid());
+    if (target > f.forkHeight && this.tinesInSolid()) target = f.forkHeight;
     if (target === f.forkHeight || !(dt > 0)) return;
     f.forkHeight = approach(f.forkHeight, target, this.forkRate(Math.max(f.forkHeight, target)) * dt);
   }

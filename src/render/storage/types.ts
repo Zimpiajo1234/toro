@@ -1,5 +1,5 @@
 import type { Box3, BufferGeometry, Group, Material } from 'three';
-import type { ColorId, LevelData, LevelStorage, StorageSlotState, WallSide, ZoneCriteria } from '../../core/types';
+import type { ColorId, GameSnapshot, LevelData, LevelStorage, StorageSlotState, WallSide, ZoneCriteria } from '../../core/types';
 import type { Theme } from '../../themes/types';
 import type { ZoneMark } from '../builders/zone';
 import type { FitBox } from '../CameraRig';
@@ -92,7 +92,8 @@ export interface StorageUnitView {
   burstAt(slot: StorageSlotState, cameraYaw: number, out: BurstPlace): BurstPlace;
   /**
    * Where the chosen-level marker frames level `slot` (written into `out`): a rack's shelf, a truck level's cell on its
-   * dock sign (every unit: the forks go by the keys), or null (no marker there).
+   * dock sign, a belt input's slot on its table top (every unit: the forks go by the keys), or null (no marker there: a
+   * belt's end exit).
    */
   markerAt(slot: StorageSlotState, out: MarkerPlace): MarkerPlace | null;
   /**
@@ -100,6 +101,16 @@ export interface StorageUnitView {
    * shelf ghosts with it. Asked for the levels of a shelves support only (a box in a stack ghosts as a stack).
    */
   hidesActorAt(slotId: string): boolean;
+  /**
+   * Seconds between one of its levels getting satisfied and its burst (default: the drop glide, DROP_GLIDE_SEC, so a
+   * dropped box lands first). A conveyor belt's end exit gets its box sliding in, already there: 0.
+   */
+  readonly landDelay?: number;
+  /**
+   * Every frame, for a unit that moves on its own (a conveyor belt: its stripes slide while it runs, by
+   * snapshot.conveyors); absent for the static ones.
+   */
+  animate?(snapshot: GameSnapshot, dt: number): void;
 }
 
 /** What LevelView lends every skin's builder: the level, its theme and resources, and a few shared looks. */
@@ -135,7 +146,10 @@ export interface StorageUnitBuilder {
  * aspecto nuevo»).
  */
 export interface StorageSkinRender {
-  /** Paint on the floor for a unit (a rack's loading lines), merged into the level's floor mesh; absent = none. */
+  /**
+   * Paint on the floor for a unit (the loading lines of a rack, a belt's input), merged into the level's floor mesh;
+   * absent = none.
+   */
   paintFloor?(floor: PartList, unit: LevelStorage, level: LevelData, theme: Theme): void;
   /**
    * The chosen-level marker's geometry (views/SlotMarker: one per skin and level, shared by its units, in its local

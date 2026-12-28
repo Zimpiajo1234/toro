@@ -32,7 +32,7 @@ Para un envoltorio de escritorio, servir `dist/` por http o protocolo propio, no
 | W / ↑ | Avanzar (hacia donde mira la carretilla) |
 | S / ↓ | Marcha atrás |
 | A / ← · D / → | Girar a la izquierda · a la derecha (también parado; W + A avanza girando) |
-| Espacio | Recoger / dejar caja |
+| Espacio | Recoger / dejar caja; de frente al botón de una cinta, pulsarlo |
 | F / V · rueda del ratón | Delante de una estantería almacenable o de un camión: subir / bajar la horquilla un hueco o un nivel (un paso de rueda = uno; fuera de ellos la horquilla es automática) |
 | Q / E | Girar cámara (la conducción W/S/A/D no cambia) |
 | + / − (teclado principal o numérico) · pellizcar | Acercar / alejar la cámara (mantener = zoom continuo, un toque = un paso pequeño; ver **Zoom** abajo) |
@@ -72,7 +72,7 @@ desbloqueados; un nivel abierto solo por el Modo prueba no guarda tiempo (guarda
 la tarjeta final lo dice: solo "Tiempo" y "Modo prueba · este tiempo no se guarda".
 
 Con el Modo prueba encendido aparece junto al interruptor el botón **Benchmark**: un almacén de prueba fuera de la
-progresión que reúne todo el juego de estanterías almacenables y del muelle de carga (ver abajo). El cronómetro corre, pero no guarda nada:
+progresión que reúne todo el juego de estanterías almacenables, del muelle de carga y de la cinta transportadora (ver abajo). El cronómetro corre, pero no guarda nada:
 ni récord, ni desbloqueos, ni "Continuar" (el HUD dice "Benchmark", con un discreto "sin récord"). R lo reinicia,
 RePág / AvPág no hacen nada en él y al terminarlo la tarjeta vuelve al inicio. Esc lo deja en pausa detrás del título
 ("Continuar" o el mismo botón lo retoman); apagar el Modo prueba lo descarta.
@@ -135,7 +135,7 @@ src/
   game/        bucle, input, orquestación
 ```
 
-Detalle de contratos y dirección creativa: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Brief: [docs/BRIEF.md](docs/BRIEF.md). Almacenaje común de estanterías y camiones (las reglas que comparten): [docs/STORAGE.md](docs/STORAGE.md).
+Detalle de contratos y dirección creativa: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). Brief: [docs/BRIEF.md](docs/BRIEF.md). Almacenaje común de estanterías, camiones y cintas (las reglas que comparten): [docs/STORAGE.md](docs/STORAGE.md).
 
 ## Apilar
 
@@ -205,6 +205,48 @@ atascada en la puerta: marcha atrás y otra vez, alineada).
 Hoy solo el Benchmark lleva un camión (los niveles 1–3 no cambian). Reglas comunes:
 [docs/STORAGE.md](docs/STORAGE.md); lo propio del muelle: [docs/DOCKS.md](docs/DOCKS.md).
 
+## Cinta transportadora (Benchmark, Modo prueba)
+
+Una **cinta** es una **mesa** recta sobre una **base cerrada** negra (sin patas: ocupa sus casillas), con la superficie
+a la altura del **nivel 1** de una estantería y encima una banda de goma gris clara con **rayas blancas**, que lleva sola
+una caja desde su **entrada** (una almohadilla del color de la cinta con un **icono de dejar la caja**, una flecha hacia
+dentro y una caja, entre dos **barandillas cerradas negras**: por los lados no se carga; delante, en el suelo, la misma
+**línea de carga** que las estanterías) hasta su **salida final**, el último tramo de la mesa, adonde la carretilla no
+llega: su pista va **pintada encima** y la rodea un **rodapié** bajo del color de la cinta por los tres lados que no dan
+a la cinta. Deja la caja en la entrada **de frente**, como en el hueco de nivel 1 de una estantería: sube la horquilla
+una vez con **F** antes de entrar y Espacio (con la horquilla abajo la caja, y también las púas vacías, chocan con la
+mesa; nada sube solo). Con las púas dentro de la entrada **F / V no hacen nada** y la carretilla no gira: sal marcha
+atrás y entonces baja la horquilla (nunca atraviesa la mesa). Se asienta un momento, la cinta arranca suave con un
+zumbido eléctrico, sus rayas se deslizan (solo mientras corre) y la caja viaja nivelada hasta el final de la mesa.
+Si es **su** caja, la salida brilla y la caja queda fija, como en un hueco; si no, suena el zumbido suave y la caja se
+queda allí hasta que pulsas el **botón**. **Una caja a la vez**: mientras viaja, la entrada no admite otra; sin
+ninguna salida para ella, una caja dejada en la entrada se queda en ella (zumbido suave) y se puede volver a coger, con la
+horquilla en el nivel 1. Dejarla en la entrada cuenta un movimiento; el viaje, ninguno; y la caja sigue contando en
+«Quedan N» hasta que llega.
+
+Una cinta puede tener **salidas laterales**: bandejas de la misma mesa pegadas a un lado de la cinta, con su pista pintada
+encima y el mismo rodapié. La caja **se desvía sola** (un «clac» suave y un giro redondo) a la **primera salida libre cuya
+pista encaja**, según avanza; si no hay ninguna, sigue hasta la final. Ojo: encajar no es ser la suya. Una caja que
+encaja en una pista parcial sale por ella aunque su sitio sea otro: zumba y se queda allí hasta que la devuelves con el
+botón. Así que el orden en que mandas las cajas importa.
+
+El **botón** de la cinta es una **almohadilla en el suelo** junto a la entrada, del **mismo color y estilo que la
+almohadilla de la entrada** (así se sabe de qué cinta es cuando hay varias), con una **flecha de vuelta** crema pintada
+encima. **Súbete a ella** con la carretilla (el centro de la carretilla dentro, con cualquier rumbo, también de cara a la
+entrada, con la horquilla vacía o con una caja; brilla un poco mientras estás encima, con un halo suave alrededor) y
+pulsa **Espacio**: encima, Espacio siempre pulsa (nunca coge ni deja). La almohadilla se hunde un poco y **se ilumina
+con fuerza**, con un **halo de luz en el suelo** a su alrededor que se ve aunque la carretilla esté encima; la cinta
+corre **al revés** (las rayas hacia atrás, con el mismo zumbido) y **devuelve a la entrada la última caja mal puesta** que llegó a cualquiera de sus salidas (si hay más, de una en una).
+La luz sigue encendida mientras la caja vuelve y se apaga suave cuando llega; entonces la vuelves a coger con la
+horquilla en el nivel 1 (mientras vuelve, nada entra en la entrada). Pulsarlo y la vuelta cuentan **0 movimientos** y
+«Quedan N» no cambia. Solo funciona con la cinta parada, la entrada vacía y nada de la carretilla en su hueco (las púas
+o la caja sobre la mesa; de cara a la entrada desde la almohadilla de al lado, las púas pasan por debajo de la mesa y se
+pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunca vuelve); si no, un destello apagado y un
+«no» suave, y nada se mueve. Se pasa por encima como por el suelo, pero nunca se deja una caja en ella. En los niveles
+con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
+una cinta (de (8,2) a (8,0), junto a la estantería de madera del fondo, con una salida lateral «coral» en (9,1) y el
+botón en (7,2), justo al lado de la entrada); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+
 ## Sonidos de la carretilla
 
 Todo procedural (Web Audio, sin archivos) y bajo la música (el pitido de marcha atrás, a su altura); M lo silencia todo:
@@ -221,6 +263,10 @@ Todo procedural (Web Audio, sin archivos) y bajo la música (el pitido de marcha
   en el techo una lucecita ámbar que gira al compás, con un brillo cálido en el suelo detrás, y se apaga suave al
   parar; se ve también con el pitido quitado o el sonido en silencio.
 - **Camión**: dejar una caja en la plataforma suena a madera hueca, distinto del «toc» metálico de las estanterías.
+- **Cinta**: un «tup» de goma al dejar la caja en su entrada, un zumbido eléctrico suave mientras corre (sube y baja
+  con ella) y un golpe suave al llegar al final de la mesa, con la campana si es su caja; al desviarse, un «clac» suave. Su botón: un clic mecánico
+  suave de la almohadilla; si no puede hacer nada, un clic más sordo y un «no» corto y suave (nunca una alarma). La caja
+  que vuelve suena con el mismo zumbido y el «tup» al llegar a la entrada.
 
 Todos los valores están en tablas con nombre al principio de `src/audio/motor.ts`, `src/audio/beeper.ts` y
 `src/audio/sfx.ts`, listos para ajustar a oído.
@@ -250,7 +296,8 @@ Todos los valores están en tablas con nombre al principio de `src/audio/motor.t
   `.` suelo, `#` estantería, `p` planta, `^ > v <` carretilla; el resto se explica en la leyenda: `caja`, `pila azul,menta`
   (de abajo arriba), `zona azul` / `zona ▲` / `zona azul ■` / `zona pila azul,menta`, combinaciones como
   `zona azul + caja coral`, `estantería 3 alturas`, las estanterías almacenables (`estantería frente sur: …`,
-  [docs/RACKS.md](docs/RACKS.md)) y los camiones (`camión muelle norte: …`, [docs/DOCKS.md](docs/DOCKS.md)). El `id`
+  [docs/RACKS.md](docs/RACKS.md)), los camiones (`camión muelle norte: …`, [docs/DOCKS.md](docs/DOCKS.md)) y las cintas
+  (`cinta entrada`, `cinta`, `cinta final: …`, `cinta salida: …`, `cinta botón`, [docs/CONVEYOR.md](docs/CONVEYOR.md)). El `id`
   guarda los mejores tiempos: no lo cambies. Se valida al
   cargar y en `npm test`; `npm run levels -- 25` enseña sus métricas (movimientos mínimos, extra, bloqueos…) y un plan,
   y `dificultad: extra>=2` fija objetivos que los tests comprueban. Añadir o quitar niveles: actualiza la lista

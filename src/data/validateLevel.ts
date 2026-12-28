@@ -1,13 +1,16 @@
 import {
   BOX_KINDS,
   COLOR_IDS,
+  CONVEYOR_PIECES,
   FACINGS,
   SYMBOL_IDS,
   cellKey,
   type BoxKind,
   type ColorId,
+  type ConveyorPiece,
   type Facing,
   type LevelBox,
+  type LevelConveyor,
   type LevelData,
   type LevelShelf,
   type LevelStorage,
@@ -18,10 +21,12 @@ import {
   type WallSide,
   type ZoneCriteria,
 } from '../core/types';
+import { FACING_X, FACING_Z } from '../core/racks';
 import {
   assignBoxes,
   assignmentsOf,
   criteriaOf,
+  cueOf,
   meets,
   sameKind,
   sortableOf,
@@ -29,7 +34,8 @@ import {
   usesSymbols,
   type Sortable,
 } from '../core/sorting';
-import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, cellOf, frontOf, slotIdOf, storageSlotsOf } from '../core/storage';
+import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, baseLevelOf, cellOf, frontOf, slotIdOf, storageSlotsOf } from '../core/storage';
+import { FLOOR_BELT_LEVEL, beltEndLevels, buttonEntriesOf, sideExitsOf } from '../core/conveyors';
 import { dockRailsOf } from '../core/docks';
 import { GAME_CONFIG } from '../config';
 
@@ -43,6 +49,14 @@ const kindName = (box: Sortable) => `${box.color}/${box.symbol}`;
  * among the units of that skin in `storage`.
  */
 const wordsOf = (skin: StorageSkin) => STORAGE_WORDS[skin].en;
+
+/**
+ * Why a belt's button pad (docs/CONVEYOR.md H2b) is never where a storage column is loaded from (its front cell, a dock
+ * door cell): standing on it, the action presses the button, so it would never load the column.
+ */
+const PAD_NOT_FRONT = 'the forklift stands there to load it, and standing on a button the action presses it';
+/** Why nothing that holds a box (a box, a zone) starts on a button pad: no box ever rests on one (H2b). */
+const PAD_TAKES_NO_BOX = 'no box ever rests on a belt button (the forklift drives onto it to press it)';
 
 /**
  * Parses and validates a raw level object (from a .level file via asciiLevel.parseLevel, or a legacy JSON level) into
@@ -129,13 +143,14 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   });
 
   // Storage units (docs/STORAGE.md): `storage`, or a legacy JSON level's `racks` (docs/RACKS.md) and `trucks`
-  // (docs/DOCKS.md). Skin by skin (rule 12: racks, then trucks), each skin in the order given. What every unit shares
-  // comes from its skin's row (STORAGE_SKINS: levels per column, columns, the id prefix; in a stack the «libre» levels
-  // on top; a stack within stackLimit and the `fillToMax` levels, below); then its access places it on the map: `front`
-  // — its own cells, solid, loaded from the floor cell in front of each column (checked once every obstacle is known);
-  // `door` — its door cells, a straight run of floor against the north (row z = 0) or west (column x = 0) wall, free of
-  // furniture and other doors (and of zones, boxes and the forklift at the start: checked below), its columns' cells
-  // just beyond the wall, outside the map.
+  // (docs/DOCKS.md). Skin by skin (rule 12: racks, then trucks, then the belts' inputs and end exits), each skin in the
+  // order given. What every unit shares comes from its skin's row (STORAGE_SKINS: levels per column, columns, the id
+  // prefix; in a stack the «libre» levels on top; a stack within stackLimit and the `fillToMax` levels, below); then its
+  // access places it on the map: `front` — its own cells, solid, loaded from the floor cell in front of each column
+  // (checked once every obstacle is known); `door` — its door cells, a straight run of floor against the north (row
+  // z = 0) or west (column x = 0) wall, free of furniture and other doors (and of zones, boxes and the forklift at the
+  // start: checked below), its columns' cells just beyond the wall, outside the map; `belt` — its own cell, solid, fed by
+  // its conveyor (docs/CONVEYOR.md: checked with the conveyors).
   const sources: { skin: StorageSkin; raw: unknown; path: string }[] = [];
   if (r.storage !== undefined) {
     if (r.racks !== undefined || r.trucks !== undefined) fail('storage and the legacy racks / trucks lists do not mix: give every storage unit in storage');
@@ -151,11 +166,13 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     arr(r.trucks, 'trucks').forEach((raw, i) => sources.push({ skin: 'truck', raw, path: `trucks[${i}]` }));
   }
   const legacy = r.storage === undefined;
+  const facingIn = (fields: Record<string, unknown>, where: string): Facing =>
+    (FACINGS as readonly string[]).includes(fields.facing as string) ? (fields.facing as Facing) : fail(`${where}.facing must be north, east, south or west`);
   /** A unit's access: in its own fields (legacy `facing` / `wall`) or in its `access` object; `where` names them. */
   const accessOf = (kind: StorageAccess['kind'], fields: Record<string, unknown>, where: string): StorageAccess =>
-    kind === 'front'
-      ? { kind, facing: (FACINGS as readonly string[]).includes(fields.facing as string) ? (fields.facing as Facing) : fail(`${where}.facing must be north, east, south or west`) }
-      : { kind, wall: fields.wall === 'north' || fields.wall === 'west' ? (fields.wall as WallSide) : fail(`${where}.wall must be "north" or "west"`) };
+    kind === 'door'
+      ? { kind, wall: fields.wall === 'north' || fields.wall === 'west' ? (fields.wall as WallSide) : fail(`${where}.wall must be "north" or "west"`) }
+      : { kind, facing: facingIn(fields, where) };
   /** A level's cue: a colour, a symbol or both; null (or `{}`, the legacy form) = «libre». */
   const readCue = (s: unknown, what: string): ZoneCriteria | null => {
     if (s === null) return null;
@@ -169,7 +186,9 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   const units: LevelStorage[] = [];
   /** How messages name each unit, in storage order: `racks[0]`, `trucks[1]`… (wordsOf). */
   const names: string[] = [];
-  /** Storage slot id → how messages name it: `racks[0].columns[1][2]`. */
+  /** Per unit, in storage order: the base level its raw object gives (LevelStorage.baseLevel), if any. */
+  const givenBases: (number | undefined)[] = [];
+  /** Storage slot id → how messages name it: `racks[0].columns[1][2]` (filled once every unit has its base level). */
   const slotNames = new Map<string, string>();
   /** Cell key of a unit column (a front unit's own cell; a door unit's, outside the map) → [unit, column]. */
   const unitCells = new Map<string, [number, number]>();
@@ -202,6 +221,9 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       if (above >= 0) fail(`${name}.columns[${j}][${above}] has a cue above a free level: in a stack the free levels go on top of the ones with a cue`);
       return cues;
     });
+    // A belt's input takes any box (docs/CONVEYOR.md): its one level is «libre».
+    if (skin === 'beltIn' && columns.some((levels) => levels.some((cue) => cue !== null)))
+      fail(`${name} asks for a cue: a belt input is «libre» (any box set down there rides its belt)`);
     const unit: LevelStorage = {
       id: o.id === undefined ? `${row.idPrefix}${inSkin[skin] + 1}` : str(o.id, `${name}.id`),
       skin,
@@ -224,7 +246,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     const u = units.length;
     columns.forEach((_, j) => {
       const cell = cellOf(unit, j);
-      if (unitAccess.kind === 'front') {
+      if (unitAccess.kind !== 'door') {
+        // Its own map cell (a rack's, a belt's input or end exit): solid.
         if (!inBounds(cell.x, cell.z)) fail(`${name} leaves the warehouse at ${cell.x},${cell.z}`);
         const k = cellKey(cell);
         if (blocked.has(k)) fail(`${name} overlaps another obstacle at ${k}`);
@@ -239,13 +262,156 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       }
       unitCells.set(cellKey(cell), [u, j]);
     });
-    columns.forEach((levels, j) => levels.forEach((_, k) => slotNames.set(slotIdOf(unit.id, j, k), `${name}.columns[${j}][${k}]`)));
+    givenBases.push(o.baseLevel === undefined ? undefined : int(o.baseLevel, `${name}.baseLevel`));
     units.push(unit);
     names.push(name);
     inSkin[skin]++;
   }
   /** With trucks, the one-box-per-target message counts their levels apart (its text as asciiLevel reads it). */
   const withTrucks = units.some((unit) => unit.skin === 'truck');
+  // Conveyor belts (docs/CONVEYOR.md): each a straight run of belt cells from its input (a unit of skin beltIn) to its
+  // end exit (one of skin beltOut), the input loaded from the side away from the belt, the end exit fed from the belt's
+  // last cell. Every cell a floor piece for now (the ramp and the ceiling pieces come later: the data already carries
+  // them), a table at FLOOR_BELT_LEVEL (its cells' height, by default), on cells of its own: nothing else stands on a
+  // belt (an obstacle for the body and the load). Its side exits (H3: units of skin beltOut too, always with a cue) stand
+  // beside its cells, one per cell at most, each fed from the cell it touches: that cell and their belt order come from
+  // the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
+  // (H2b), driven onto from a free floor cell beside it and pressed standing on it, never an obstacle, where nothing
+  // starts and no unit is loaded from (checked once every obstacle is known).
+  const conveyors: LevelConveyor[] = arr(r.conveyors, 'conveyors').map((c, i) => {
+    const name = `conveyors[${i}]`;
+    const o = obj(c, name);
+    const cells = arr(o.cells, `${name}.cells`).map((cell, j) => {
+      const where = `${name}.cells[${j}]`;
+      const co = obj(cell, where);
+      const piece: ConveyorPiece =
+        co.piece === undefined
+          ? 'suelo'
+          : (CONVEYOR_PIECES as readonly string[]).includes(co.piece as string)
+            ? (co.piece as ConveyorPiece)
+            : fail(`${where}.piece must be ${CONVEYOR_PIECES.join(', ')}`);
+      return { x: int(co.x, `${where}.x`), z: int(co.z, `${where}.z`), piece, height: co.height === undefined ? FLOOR_BELT_LEVEL : num(co.height, `${where}.height`) };
+    });
+    // Side exits (H3): by unit id, or as `{ unit, cell }` (what validateLevel gives back).
+    const exits = arr(o.exits, `${name}.exits`).map((exit, j) => {
+      const where = `${name}.exits[${j}]`;
+      if (typeof exit === 'string') return { unit: exit, cell: -1 };
+      const eo = obj(exit, where);
+      return { unit: str(eo.unit, `${where}.unit`), cell: eo.cell === undefined ? -1 : int(eo.cell, `${where}.cell`) };
+    });
+    const button = o.button === undefined ? undefined : obj(o.button, `${name}.button`);
+    return {
+      id: o.id === undefined ? `c${i + 1}` : str(o.id, `${name}.id`),
+      input: str(o.input, `${name}.input`),
+      output: str(o.output, `${name}.output`),
+      cells,
+      ...(exits.length > 0 ? { exits } : {}),
+      ...(button ? { button: { x: int(button.x, `${name}.button.x`), z: int(button.z, `${name}.button.z`) } } : {}),
+    };
+  });
+  /** The conveyor of each belt unit (by unit index). */
+  const beltOfUnit = new Map<number, number>();
+  /** The conveyor of each button pad (by its cell key, H2b): floor, yet nothing starts there. */
+  const pads = new Map<string, number>();
+  /** The base level a belt gives each of its units (by unit index): its height there. */
+  const beltBases = new Map<number, number>();
+  conveyors.forEach((belt, i) => {
+    const name = `conveyors[${i}]`;
+    if (conveyors.some((other, j) => j < i && other.id === belt.id)) fail(`duplicate conveyor id "${belt.id}"`);
+    if (belt.cells.length === 0) fail(`${name} needs at least one belt cell between its input and its end exit`);
+    belt.cells.forEach((cell, j) => {
+      if (cell.piece !== 'suelo') fail(`${name}.cells[${j}] is a ${cell.piece} piece: only floor belts («suelo») are built so far`);
+      if (cell.height !== FLOOR_BELT_LEVEL)
+        fail(`${name}.cells[${j}] has height ${cell.height}: a floor belt («suelo») is a table at level ${FLOOR_BELT_LEVEL} (the floor of a rack's level-1 slot)`);
+    });
+    const unitOf = (id: string, skin: StorageSkin, role: string): number => {
+      const u = units.findIndex((unit) => unit.id === id);
+      if (u < 0 || units[u].skin !== skin) fail(`${name}.${role} "${id}" is not a ${wordsOf(skin).one} (a storage unit of skin ${skin})`);
+      const other = beltOfUnit.get(u);
+      if (other !== undefined) fail(`${names[u]} belongs to conveyors[${other}] and to ${name}: every belt has its own input and exits`);
+      beltOfUnit.set(u, i);
+      return u;
+    };
+    const input = unitOf(belt.input, 'beltIn', 'input');
+    const output = unitOf(belt.output, 'beltOut', 'output');
+    // One straight line: the input, its belt cells, the end exit, one cell apart, always the same way.
+    const path = [units[input], ...belt.cells, units[output]];
+    const dx = path[1].x - path[0].x;
+    const dz = path[1].z - path[0].z;
+    for (let k = 1; k < path.length; k++) {
+      if (Math.abs(dx) + Math.abs(dz) !== 1 || path[k].x - path[k - 1].x !== dx || path[k].z - path[k - 1].z !== dz)
+        fail(`${name} is not a straight run from its input to its end exit at ${path[k].x},${path[k].z}`);
+    }
+    // The input is loaded from the side away from its belt; the end exit takes its box from the belt's last cell.
+    const away = FACINGS.find((f) => FACING_X[f] === -dx && FACING_Z[f] === -dz)!;
+    if (units[input].access.kind !== 'front' || units[input].access.facing !== away)
+      fail(`${names[input]} must face ${away}: a belt input is loaded from the side away from its belt`);
+    if (units[output].access.kind !== 'belt' || units[output].access.facing !== away)
+      fail(`${names[output]} must face ${away}: a belt's end exit takes its box from the belt's last cell`);
+    // Its side exits (H3): each beside one belt cell (a straight run: never two), fed from it, one per cell.
+    const sides = sideExitsOf(belt).map((exit, j) => {
+      const where = `${name}.exits[${j}]`;
+      const u = unitOf(exit.unit, 'beltOut', `exits[${j}]`);
+      const cell = belt.cells.findIndex((c) => Math.abs(c.x - units[u].x) + Math.abs(c.z - units[u].z) === 1);
+      if (cell < 0) fail(`${where} "${exit.unit}" touches no side of its belt: a side exit stands right beside one of its belt cells`);
+      if (exit.cell >= 0 && exit.cell !== cell) fail(`${where}.cell must be ${cell}: "${exit.unit}" stands beside that belt cell`);
+      const { x, z } = belt.cells[cell];
+      const toBelt = FACINGS.find((f) => units[u].x + FACING_X[f] === x && units[u].z + FACING_Z[f] === z)!;
+      if (units[u].access.kind !== 'belt' || units[u].access.facing !== toBelt)
+        fail(`${names[u]} must face ${toBelt}: a side exit takes its box from the belt cell beside it`);
+      const cue = units[u].columns[0][0];
+      if (cue === null || cueOf(cue) === null) fail(`${names[u]} needs a cue: a «libre» side exit would take every box`);
+      return { unit: exit.unit, cell, u };
+    });
+    sides.sort((a, b) => a.cell - b.cell);
+    for (let j = 1; j < sides.length; j++) {
+      const { x, z } = belt.cells[sides[j].cell];
+      if (sides[j].cell === sides[j - 1].cell)
+        fail(`${name} has two side exits at its belt cell ${x},${z} ("${sides[j - 1].unit}" and "${sides[j].unit}"): one per belt cell, or their order would be undefined`);
+    }
+    if (sides.length > 0) belt.exits = sides.map(({ unit, cell }) => ({ unit, cell }));
+    for (const cell of belt.cells) {
+      const k = cellKey(cell);
+      if (!inBounds(cell.x, cell.z)) fail(`${name} leaves the warehouse at ${k}`);
+      if (blocked.has(k) || doorCells.has(k) || pads.has(k)) fail(`${name} overlaps another obstacle at ${k}`);
+      blocked.add(k);
+    }
+    // Its button (H2b): a pad on a floor cell of its own (never an obstacle: it stays out of `blocked`).
+    if (belt.button) {
+      const k = cellKey(belt.button);
+      if (!inBounds(belt.button.x, belt.button.z)) fail(`${name}.button leaves the warehouse at ${k}`);
+      if (blocked.has(k)) fail(`${name}.button overlaps another obstacle at ${k}`);
+      const door = doorCells.get(k);
+      if (door) fail(`${name}.button at ${k} is where ${names[door[0]]} column ${door[1]} is loaded from: ${PAD_NOT_FRONT}`);
+      const other = pads.get(k);
+      if (other !== undefined) fail(`${name}.button is at ${k}, where the button of conveyors[${other}] is: every button has a cell of its own`);
+      pads.set(k, i);
+    }
+    // Its input and its exits stand on the belt (docs/CONVEYOR.md): their slots at its height next to each.
+    const ends = beltEndLevels(belt);
+    beltBases.set(input, ends.input);
+    beltBases.set(output, ends.output);
+    sides.forEach(({ u }, j) => beltBases.set(u, ends.exits[j]));
+  });
+  units.forEach((unit, u) => {
+    if ((unit.skin === 'beltIn' || unit.skin === 'beltOut') && !beltOfUnit.has(u))
+      fail(`${names[u]} belongs to no conveyor: a belt's input and end exit come with their belt`);
+  });
+  // Base levels (docs/STORAGE.md «Nivel base»): a belt's ends at their belt's height (written in the unit, so every
+  // layer reads its slots' levels off the unit itself), every other unit at the floor (0, never written). A raw level
+  // may repeat it (validateLevel gives the level back), never contradict it.
+  units.forEach((unit, u) => {
+    const base = beltBases.get(u) ?? 0;
+    const given = givenBases[u];
+    if (given !== undefined && given !== base)
+      fail(
+        beltBases.has(u)
+          ? `${names[u]}.baseLevel must be ${base}: a belt's input and end exit stand at their belt's height`
+          : `${names[u]}.baseLevel must be 0: only a conveyor belt's input and end exit stand above the floor`,
+      );
+    if (base !== 0) unit.baseLevel = base;
+    unit.columns.forEach((levels, j) => levels.forEach((_, k) => slotNames.set(slotIdOf(unit.id, j, base + k), `${names[u]}.columns[${j}][${k}]`)));
+  });
   // Access `front`: every column is loaded from its front cell, floor whatever else stands around (a dock's door cell
   // too).
   units.forEach((unit, u) => {
@@ -254,7 +420,16 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       const front = frontOf(unit, j);
       if (!inBounds(front.x, front.z) || blocked.has(cellKey(front)))
         fail(`${names[u]} column ${j} has no room in front: cell ${front.x},${front.z} is a wall, a shelf, a plant or another rack`);
+      const pad = pads.get(cellKey(front));
+      if (pad !== undefined) fail(`conveyors[${pad}].button at ${front.x},${front.z} is where ${names[u]} column ${j} is loaded from: ${PAD_NOT_FRONT}`);
     });
+  });
+  // A belt's button (docs/CONVEYOR.md H2b) is a pad the forklift drives onto from a floor cell beside it: one free side
+  // at least.
+  conveyors.forEach((belt, i) => {
+    const b = belt.button;
+    if (b && buttonEntriesOf(b, (x, z) => inBounds(x, z) && !blocked.has(cellKey({ x, z }))).length === 0)
+      fail(`conveyors[${i}].button at ${b.x},${b.z} has no free floor beside it to drive onto it from`);
   });
   // Access `door`: every dock door has a guard rail at each end of its run (core/docks dockRailsOf, never written in a
   // .level), and the cell just past that end along the wall, behind the rail, holds a static obstacle (a plant, a shelf
@@ -302,6 +477,9 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   // A door cell holds its truck's character in a .level map: nothing else starts there.
   const forkliftDoor = doorAt(cellKey(forklift));
   if (forkliftDoor) fail(`forklift starts on ${forkliftDoor}: door cells start empty`);
+  // So does a belt's button pad (H2b): its character in the map, and the forklift's first action would press it.
+  const forkliftPad = pads.get(cellKey(forklift));
+  if (forkliftPad !== undefined) fail(`forklift starts on conveyors[${forkliftPad}].button at ${cellKey(forklift)}: it starts beside the button`);
 
   // Zones: each declares what it accepts (a color, a symbol, or both) and optionally a color recipe to stack.
   const zoneIds = new Set<string>();
@@ -331,6 +509,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     if (!inBounds(zone.x, zone.z)) fail(`zone "${zone.id}" out of bounds`);
     const k = cellKey(zone);
     if (blocked.has(k)) fail(`zone "${zone.id}" is inside an obstacle`);
+    const pad = pads.get(k);
+    if (pad !== undefined) fail(`zone "${zone.id}" is on conveyors[${pad}].button at ${k}: ${PAD_TAKES_NO_BOX}`);
     if (zoneCells.has(k)) fail(`two zones share cell ${k}`);
     if (k === cellKey(forklift)) fail(`zone "${zone.id}" is under the forklift start`);
     // Its locked box would close that bed column for good.
@@ -378,6 +558,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     if (stored) {
       // A box stored at the start (docs/STORAGE.md): on a level of its column (checked below), one box per level.
       const [u, column] = stored;
+      if (beltOfUnit.has(u)) fail(`box "${box.id}" starts on ${names[u]}: a conveyor belt starts empty (a box rides it once set down on its input)`);
       const words = wordsOf(units[u].skin);
       if (box.level === undefined) fail(`box "${box.id}" is ${words.at} ${words.cell}: give it ${words.itsLevel}`);
       const slotKey = `${k}@${box.level}`;
@@ -388,6 +569,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     }
     if (box.level !== undefined) fail(`box "${box.id}" has a level but is not in a rack slot (floor stacks go by list order)`);
     if (blocked.has(k)) fail(`box "${box.id}" is inside an obstacle`);
+    const pad = pads.get(k);
+    if (pad !== undefined) fail(`box "${box.id}" starts on conveyors[${pad}].button at ${k}: ${PAD_TAKES_NO_BOX}`);
     if (k === cellKey(forklift)) fail(`box "${box.id}" is under the forklift start`);
     const door = doorCells.get(k);
     if (door)
@@ -432,12 +615,14 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   for (const sb of storedList) {
     const words = wordsOf(units[sb.unit].skin);
     const levels = units[sb.unit].columns[sb.column].length;
-    if (sb.level < 0 || sb.level >= levels)
+    // Its levels count from its unit's base level (0 for every unit a box can start in).
+    const base = baseLevelOf(units[sb.unit]);
+    if (sb.level < base || sb.level >= base + levels)
       fail(`box "${sb.id}" is ${words.at} ${words.level} ${sb.level} of ${names[sb.unit]} column ${sb.column}, which has ${levels} ${words.level}s`);
   }
   for (const sb of storedList) {
     if (STORAGE_SKINS[units[sb.unit].skin].support !== 'stack') continue;
-    if (sb.level > 0 && !storedBoxes.has(`${sb.key}@${sb.level - 1}`))
+    if (sb.level > baseLevelOf(units[sb.unit]) && !storedBoxes.has(`${sb.key}@${sb.level - 1}`))
       fail(`box "${sb.id}" is ${wordsOf(units[sb.unit].skin).at} ${names[sb.unit]} column ${sb.column} at level ${sb.level} with no box below it`);
   }
 
@@ -452,11 +637,14 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     const targets = targetsOf(withStorage);
     if (targets.length === 0) fail('a level needs at least one zone or rack slot with a cue');
     const truckLevels = targets.filter((t) => t.skin === 'truck').length;
+    const beltExits = targets.filter((t) => t.skin === 'beltOut').length;
     if (boxes.length !== targets.length)
       fail(
-        withTrucks
-          ? `a level with storage racks or trucks needs one box per target (${boxes.length} boxes, ${zones.length} zones, ${targets.length - zones.length - truckLevels} slots with a cue, ${truckLevels} truck levels)`
-          : `a level with storage racks needs one box per target (${boxes.length} boxes, ${zones.length} zones, ${targets.length - zones.length} slots with a cue)`,
+        conveyors.length > 0
+          ? `a level with storage needs one box per target (${boxes.length} boxes, ${zones.length} zones, ${targets.length - zones.length - truckLevels - beltExits} slots with a cue, ${truckLevels} truck levels, ${beltExits} belt exits with a cue)`
+          : withTrucks
+            ? `a level with storage racks or trucks needs one box per target (${boxes.length} boxes, ${zones.length} zones, ${targets.length - zones.length - truckLevels} slots with a cue, ${truckLevels} truck levels)`
+            : `a level with storage racks needs one box per target (${boxes.length} boxes, ${zones.length} zones, ${targets.length - zones.length} slots with a cue)`,
       );
     const kinds = boxes.map(sortableOf);
     const criteria = targets.map((t) => t.criteria);
@@ -529,6 +717,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     zones,
     shelves,
     ...(targetRules ? { storage: units } : {}),
+    ...(conveyors.length > 0 ? { conveyors } : {}),
     decor: { plants, windows },
     stackLimit,
     theme: typeof r.theme === 'string' && r.theme ? r.theme : 'default',

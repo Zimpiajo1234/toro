@@ -1,0 +1,22 @@
+# 903 · Cinta con salidas laterales de prueba
+id: cinta-salidas-prueba
+limit: 1
+dificultad: movimientos=4, extra=0, trampas>=2, repartos=1, cinta=1
+nota: Nivel de prueba (docs/CONVEYOR.md, H3), fuera del juego: ni el registro ni npm run levels leen src/data/levels/pruebas/. Lo usa src/integration/conveyorExitsFixture.test.ts.
+nota: La cinta va de A (3,3) a B (3,0), «coral», y tiene dos salidas laterales en casillas distintas: primero E (4,2), «■», y después G (2,1), «azul». Una caja sale por la primera libre cuya pista encaja; si no hay ninguna, sigue hasta B; con B lleno y sin salida para ella, se queda en A.
+nota: Reparto único: el menta ■ a la zona menta, el azul ■ a E, el azul ● a G y el coral ▲ a B. En orden, 4 movimientos.
+nota: La trampa: el menta ■ enviado primero encaja en E y se queda allí (zumba); el azul ■, con E llena, se desvía a G (zumba también) y el azul ●, con las dos llenas, acaba en B; el coral ▲ ya no tiene ruta y se queda en A. El botón «o» (4,3) los devuelve a A del último al primero.
+
+  01234567
+0 pppBpppp
+1 p.G~p..p
+2 p..~E..p
+3 ...Ao...
+4 ........
+5 .1......
+6 .a.b.c^d
+
+1 = zona menta
+a = caja azul ●           b = caja menta ■          c = caja coral ▲          d = caja azul ■
+A = cinta entrada         B = cinta final: coral    E = cinta salida: ■       G = cinta salida: azul
+~ = cinta                 o = cinta botón

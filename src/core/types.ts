@@ -77,8 +77,8 @@ export interface LevelBox {
   z: number;
   /**
    * Storage rack slot the box starts in (0 = bottom slot), or its truck level on a truck bed cell (0 = on the bed;
-   * the levels below it hold boxes too). Only on rack cells and truck bed cells (outside the map); never on floor
-   * boxes.
+   * the levels below it hold boxes too): its level there, counted like the unit's slots (LevelStorage.baseLevel). Only
+   * on rack cells and truck bed cells (outside the map); never on floor boxes (nor on a belt: it starts empty).
    */
   level?: number;
   kind?: BoxKind;
@@ -159,8 +159,11 @@ export const TRUCK_FACING: Readonly<Record<WallSide, Facing>> = { north: 'south'
 /**
  * The skin of a storage unit (docs/STORAGE.md «Modelo»): its drawing plus the few properties its row of core/storage
  * `STORAGE_SKINS` declares (support, heights, columns, access, id prefix, map letters, fill, sound). The logic is one.
+ * A conveyor belt (docs/CONVEYOR.md) brings two: `beltIn`, its input (loaded from its front like a rack slot), and
+ * `beltOut`, its exits (filled by the belt only): its end exit and, since H3, its side ones; they share one drawing
+ * (render/storage/conveyor).
  */
-export type StorageSkin = 'rack' | 'truck';
+export type StorageSkin = 'rack' | 'truck' | 'beltIn' | 'beltOut';
 
 /**
  * How the levels of a unit's column hold boxes (`STORAGE_SKINS[skin].support`): `shelves` = every level is a slot of
@@ -171,10 +174,12 @@ export type StorageSupport = 'shelves' | 'stack';
 
 /**
  * Where a unit is loaded from (docs/STORAGE.md «Acceso»). `front`: from the floor cell next to each column on the
- * `facing` side; the unit's cells are map cells, solid (a rack). `door`: from the door cell of each column, a map cell of
- * row 0 / column 0 against `wall`; the column's cell lies one step beyond the wall, outside the map (a truck).
+ * `facing` side; the unit's cells are map cells, solid (a rack, a belt's input). `door`: from the door cell of each
+ * column, a map cell of row 0 / column 0 against `wall`; the column's cell lies one step beyond the wall, outside the map
+ * (a truck). `belt`: by a conveyor belt only, from its `facing` side (its front cell is the belt's last cell); the
+ * forklift never engages it (a belt's end exit, docs/CONVEYOR.md); its cell is a map cell, solid.
  */
-export type StorageAccess = { kind: 'front'; facing: Facing } | { kind: 'door'; wall: WallSide };
+export type StorageAccess = { kind: 'front'; facing: Facing } | { kind: 'door'; wall: WallSide } | { kind: 'belt'; facing: Facing };
 
 /**
  * A storage unit of a level (docs/STORAGE.md «Modelo», rules 1–3): a straight run of 1‥maxColumns columns, one per
@@ -198,19 +203,93 @@ export interface LevelStorage {
   w: number;
   access: StorageAccess;
   /**
-   * Per column (first cell first), the cue of each level bottom → top: a colour, a symbol or both, like a zone; null =
-   * «libre» (asks for nothing, never a target). An empty cue is always null here.
+   * Per column (first cell first), the cue of each level bottom → top (from `baseLevel` up): a colour, a symbol or
+   * both, like a zone; null = «libre» (asks for nothing, never a target). An empty cue is always null here.
    */
   columns: (ZoneCriteria | null)[][];
+  /**
+   * The level of its bottom slot (docs/STORAGE.md «Nivel base»): its columns' levels are baseLevel, baseLevel + 1, …
+   * (a slot's id and level, a stored box's `level`, the forks' level that reaches it). Omitted = 0, at the floor: every
+   * rack and truck. A conveyor belt's input and end exit stand on its table (docs/CONVEYOR.md): at their belt's height
+   * (validateLevel fills it from the belt's cells; a `.level` never writes it). Below it the unit is solid (a closed
+   * base: the table under its top): the forks can still be set there with the keys, but nothing is picked or dropped
+   * there and neither the tines nor a load go in; while they reach over it the forks keep their level (logic/GameState).
+   */
+  baseLevel?: number;
 }
 
 /**
- * A storage unit of the `front` access (a rack: its own map cells, loaded from the floor cell in front of each column)
- * or of the `door` access (a truck: its door cells, each column's cell beyond the wall), as the geometry and the
- * builders of that access read it (isFrontUnit / isDoorUnit).
+ * A storage unit of the `front` access (a rack, a belt's input: its own map cells, loaded from the floor cell in front of
+ * each column), of the `door` access (a truck: its door cells, each column's cell beyond the wall) or of the `belt`
+ * access (a belt's end exit: its own map cell, fed by its belt), as the geometry and the builders of that access read it
+ * (isFrontUnit / isDoorUnit / isBeltUnit).
  */
 export type FrontUnit = LevelStorage & { readonly access: Extract<StorageAccess, { kind: 'front' }> };
 export type DoorUnit = LevelStorage & { readonly access: Extract<StorageAccess, { kind: 'door' }> };
+export type BeltUnit = LevelStorage & { readonly access: Extract<StorageAccess, { kind: 'belt' }> };
+
+/* ------------------------------------------------------------------ */
+/* Conveyor belts (docs/CONVEYOR.md)                                    */
+/* ------------------------------------------------------------------ */
+
+/**
+ * The pieces a belt is built from (docs/CONVEYOR.md «Las tres piezas»): `suelo` = a flat band on a table standing on
+ * the floor (its top at level 1: core/conveyors FLOOR_BELT_LEVEL), `rampa` = a ramp that climbs to the ceiling, `techo`
+ * = a band hung under the ceiling. The data carries them all from the first milestone; only `suelo` is built so far
+ * (validateLevel refuses the others for now).
+ */
+export const CONVEYOR_PIECES = ['suelo', 'rampa', 'techo'] as const;
+export type ConveyorPiece = (typeof CONVEYOR_PIECES)[number];
+
+/**
+ * One cell of a belt: its map cell, its piece and the height of its surface there, in levels like a storage slot's
+ * (0 = the floor; a floor belt's table, 1: the floor of a rack's level-1 slot). The belt's input and end exit stand at
+ * the height of the cell next to each (their units' `baseLevel`).
+ */
+export interface ConveyorCell {
+  x: number;
+  z: number;
+  piece: ConveyorPiece;
+  height: number;
+}
+
+/**
+ * A side exit of a belt (docs/CONVEYOR.md H3): a storage unit of skin `beltOut` like the end exit (1×1, access `belt`,
+ * always with a cue), beside one of the belt's cells, at that cell's height.
+ */
+export interface ConveyorExit {
+  /** Its unit, by id (level.storage). */
+  unit: string;
+  /** The belt cell it opens onto: its index in `LevelConveyor.cells` (validateLevel works it out from the map). */
+  cell: number;
+}
+
+/**
+ * A conveyor belt (docs/CONVEYOR.md): a straight run of belt cells from its input, a storage unit of skin `beltIn`
+ * (a 1×1 «libre» unit loaded from its front, the side away from the belt, at the belt's height: a rack's level-1 slot
+ * for a floor belt), to its end exit, a unit of skin `beltOut` (a 1×1 unit with a cue or «libre», access `belt`: only
+ * the belt fills it), at the belt's height too. A box set down on the input rides the belt into its first free side exit
+ * (H3) whose cue fits it, in belt order, or else into the end exit (core/conveyors `beltRoute`). Its button (H2), if it
+ * has one, runs it in reverse: the last box that reached one of its exits without being locked there comes back to its
+ * input.
+ */
+export interface LevelConveyor {
+  /** c1, c2… in the order of the inputs (generated), or the belt's own. */
+  id: string;
+  /** Its input and its end exit, by unit id (level.storage). */
+  input: string;
+  output: string;
+  /** Its belt cells in order, from the one next to the input to the one next to the end exit (at least one). */
+  cells: ConveyorCell[];
+  /** Its side exits (H3) in belt order, at most one per belt cell. Omitted = none. */
+  exits?: ConveyorExit[];
+  /**
+   * Its button (docs/CONVEYOR.md, H2 / H2b): a map cell of its own, a pad on the floor in the belt's identity colour
+   * with a back arrow on it. Floor the forklift drives onto (never an obstacle) where no box ever rests; standing on it
+   * (its body centre inside, any heading), the action presses it. Omitted = no button (at most one per belt).
+   */
+  button?: CellPos;
+}
 
 export interface LevelData {
   id: string;
@@ -231,6 +310,11 @@ export interface LevelData {
    * `hasStorage`).
    */
   storage?: LevelStorage[];
+  /**
+   * Conveyor belts (docs/CONVEYOR.md), in the order of their inputs (storage order). Omitted when the level has none
+   * (validateLevel never adds an empty list). Their inputs and end exits are units of `storage`.
+   */
+  conveyors?: LevelConveyor[];
   decor: {
     plants: LevelPlant[];
     windows: LevelWindow[];
@@ -248,6 +332,14 @@ export interface LevelData {
 /* ------------------------------------------------------------------ */
 /* Runtime state (owned by logic, read by render / audio / game)       */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The two tines of the forks, as the render draws them (render/builders/forklift) and the logic meets them (the empty
+ * tines against a solid base, docs/STORAGE.md «Nivel base»): their tips reach `tip` box sizes past the fork point (the
+ * centre of a carried box, forkReach ahead of the body); each is `width` wide, centred `spread` to either side of the
+ * heading.
+ */
+export const TINES = { tip: 0.38, spread: 0.15, width: 0.076 } as const;
 
 export interface ForkliftState {
   /** Center of the body collider, world units. */
@@ -374,8 +466,9 @@ export interface StorageSlotState {
   /** Column along the unit (0 = its first cell, see LevelStorage). */
   column: number;
   /**
-   * Height: 0 = the bottom level (a rack's bottom slot, a truck's bed). The fork level that reaches it and the box's
-   * `level` in it.
+   * Height: its unit's base level (LevelStorage.baseLevel) + its place in the column; 0 = the floor level (a rack's
+   * bottom slot, a truck's bed), a floor belt's input and end exit 1 (on its table). The fork level that reaches it and
+   * the box's `level` in it.
    */
   level: number;
   /**
@@ -425,12 +518,18 @@ export interface StorageHint {
   unitId: string;
   skin: StorageSkin;
   column: number;
-  /** Levels in this column (a rack's 1–3 slots, a truck's 1–2 levels). */
+  /**
+   * Levels the forks can be set to there: from 0 up to its top slot (a rack's 1–3 slots, a truck's 1–2 levels; a
+   * floor belt's input 2: its table's face below its base level, then its one slot on the table top).
+   */
   levels: number;
   /** The level chosen (0 = bottom): the one selected with F / V (the forks go there and pick / drop act on it). */
   level: number;
-  /** The slot at that level. */
-  slotId: string;
+  /**
+   * The slot at that level, or null below its unit's base level (LevelStorage.baseLevel: a belt's table face, solid;
+   * nothing to pick or drop there, the load meets it like a full rack slot).
+   */
+  slotId: string | null;
   /**
    * Empty forks: the action lifts the box at that level (also `targetBoxId`; in a stack only its top box). Carrying:
    * the action drops the box into it (`dropCell` = the column's cell, `dropLevel` = the level; in a stack only its next
@@ -438,6 +537,63 @@ export interface StorageHint {
    */
   ready: boolean;
 }
+
+/**
+ * What a conveyor belt is doing (docs/CONVEYOR.md): `idle` (nothing on it, a box waiting on its input because its end
+ * exit is full, or one its button brought back), `settling` (a box just set down on its input about to ride, or its
+ * button just pressed: the box at its exit about to ride back) or `running` (carrying it, either way: `direction`).
+ */
+export type ConveyorPhase = 'idle' | 'settling' | 'running';
+
+/** One conveyor belt, live (GameSnapshot.conveyors, in level.conveyors order): what the render and the tests read. */
+export interface ConveyorState {
+  /** Its LevelConveyor id. */
+  id: string;
+  phase: ConveyorPhase;
+  /**
+   * The box settling on its input or riding it (either way), else null (a box merely resting on the input or at an
+   * exit is not on its way).
+   */
+  boxId: string | null;
+  /**
+   * The exit slot that box rides to, or comes back from (H3: its route, chosen as it is set down on the input); absent
+   * while `boxId` is null.
+   */
+  exitSlotId?: string;
+  /**
+   * 0‥1: where the box is along its route while running (0 = the input's centre, 1 = its exit's), from 0 up going
+   * forward, from 1 down going back; 0 otherwise.
+   */
+  progress: number;
+  /** Its surface is moving (phase `running`): its stripes slide. */
+  running: boolean;
+  /**
+   * Which way it runs, or is about to (H2): 1 forward, from its input to its exit; −1 in reverse, its button bringing a
+   * box back to its input. 1 at rest.
+   */
+  direction: 1 | -1;
+  /**
+   * Distance (cells) its surface has moved since the level started, signed: forward adds, in reverse it goes back. The
+   * stripes slide by it, so they slide backwards while it returns a box.
+   */
+  travel: number;
+  /**
+   * Its button (H2; always 0 without one): every press so far, and of those the accepted ones (the belt ran back). The
+   * render dips its pad on an accepted press and flashes it, muted, on a refused one (H2b); it lights it while the belt
+   * runs back (H2c: `direction` −1).
+   */
+  presses: number;
+  accepted: number;
+}
+
+/**
+ * Why a press of a belt's button did nothing (docs/CONVEYOR.md H2; GameEvent `beltButton`), checked in this order:
+ * `busy` = a box settling or riding on it; `input` = a box resting on its input (the one coming back needs its slot);
+ * `forks` = the tines or the carried load occupy its input's slot (H2c: in its cell at its level or higher, over its
+ * table top, where the box would land); `nothing` = no box to bring back (none rests at one of its exits without being
+ * locked there).
+ */
+export type BeltButtonRefusal = 'busy' | 'input' | 'forks' | 'nothing';
 
 /** Guidance the render layer uses to teach through design (no text). */
 export interface InteractionHint {
@@ -454,6 +610,12 @@ export interface InteractionHint {
   dropLevel: number;
   /** Levels with storage: the column worked at and the level chosen there (StorageHint), else null (always without). */
   storage: StorageHint | null;
+  /**
+   * Levels with a belt button (docs/CONVEYOR.md H2; absent in every other level, so their hint is as it always was): the
+   * id of the belt whose button the action presses now (H2b: the forklift stands on its pad, the forks empty or
+   * carrying), else null. While it is set nothing is picked or dropped: the action is the press.
+   */
+  button?: string | null;
 }
 
 export interface GameSnapshot {
@@ -463,6 +625,8 @@ export interface GameSnapshot {
   zones: ZoneState[];
   /** Every storage slot (docs/STORAGE.md), in core/storage `storageSlotsOf` order; empty in levels without storage. */
   storageSlots: StorageSlotState[];
+  /** Every conveyor belt (docs/CONVEYOR.md), in level.conveyors order; empty in levels without belts. */
+  conveyors: ConveyorState[];
   hint: InteractionHint;
   completed: boolean;
   /** Targets currently satisfied / total: the zones, plus the storage slots with a cue in levels with storage. */
@@ -572,6 +736,56 @@ export type GameEvent =
       satisfiedCount: number;
       total: number;
     }
+  /**
+   * Conveyor belts (docs/CONVEYOR.md): belt `conveyorId` starts carrying `boxId` from its input (the box has settled
+   * there), or with `reverse` (H2: its button) back from its exit to its input. The run lasts `runSec`, easing in and
+   * out over `rampSec` at each end: the audio's hum follows it. `reverse` is absent on a forward run.
+   */
+  | { type: 'beltStarted'; conveyorId: string; boxId: string; runSec: number; rampSec: number; reverse?: boolean }
+  /**
+   * The box riding belt `conveyorId` starts turning off it into its side exit (H3: `slotId`), once per forward ride (a
+   * box its button brings back makes none): the audio's soft «clac».
+   */
+  | { type: 'beltDiverted'; conveyorId: string; boxId: string; slotId: string }
+  /**
+   * The box reached its exit, the belt's end one or a side one (H3), and rests in its slot (`slotId`, of a unit of skin
+   * `skin`): no box move (the move counter counted the drop on the input). `correct` = that slot is now satisfied (its
+   * destined box, which locks there); `wrongTarget` = a slot with a cue it does not satisfy (the soft buzz; absent
+   * otherwise, e.g. a «libre» end exit). The counts are as in boxDropped.
+   */
+  | {
+      type: 'beltDelivered';
+      conveyorId: string;
+      boxId: string;
+      slotId: string;
+      skin: StorageSkin;
+      correct: boolean;
+      /** 1 for an exit with a cue, 0 for a «libre» one. */
+      recipeLength: number;
+      satisfiedCount: number;
+      total: number;
+      wrongTarget?: boolean;
+    }
+  /**
+   * A box was set down on the input of belt `conveyorId` with no route (its end exit full, and no free side exit whose cue
+   * fits it: core/conveyors beltRoute): it stays there (pickable again) and the soft wrong-target buzz says so (after
+   * its boxDropped, in the same frame). Nothing visual.
+   */
+  | { type: 'beltBlocked'; conveyorId: string; boxId: string }
+  /**
+   * The action pressed the button of belt `conveyorId` (docs/CONVEYOR.md H2: standing on its pad, H2b; empty forks or
+   * carrying). No box move. Accepted: the belt runs in reverse (after CONVEYOR.pressSec: beltStarted with `reverse`) and
+   * brings `boxId`, the last box that reached one of its exits without being locked there (from slot `fromSlotId`), back
+   * to its input (beltReturned). Refused (`reason`: BeltButtonRefusal): nothing moves, a soft «no».
+   */
+  | { type: 'beltButton'; conveyorId: string; accepted: true; boxId: string; fromSlotId: string }
+  | { type: 'beltButton'; conveyorId: string; accepted: false; reason: BeltButtonRefusal }
+  /**
+   * The box the button of belt `conveyorId` sent back rests on its input again (`slotId`, a unit of skin `skin`, at
+   * `level`), a box like any other there: pickable at that level. No box move, no target: «Quedan N» and the progress
+   * stay as they were.
+   */
+  | { type: 'beltReturned'; conveyorId: string; boxId: string; slotId: string; skin: StorageSkin; level: number }
   | { type: 'levelComplete' };
 
 export type GameEventType = GameEvent['type'];
@@ -603,4 +817,8 @@ export function isFrontUnit(unit: LevelStorage): unit is FrontUnit {
 
 export function isDoorUnit(unit: LevelStorage): unit is DoorUnit {
   return unit.access.kind === 'door';
+}
+
+export function isBeltUnit(unit: LevelStorage): unit is BeltUnit {
+  return unit.access.kind === 'belt';
 }

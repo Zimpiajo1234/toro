@@ -356,6 +356,8 @@ export class LevelView {
       this.slotWasSatisfied[i] = slot.satisfied;
     }
     for (let i = 0; i < this.bursts.length; i++) this.bursts[i].update(dt);
+    // Units that move on their own (a conveyor belt's stripes while it runs).
+    for (let i = 0; i < this.units.length; i++) this.units[i].animate?.(snapshot, dt);
 
     // The preview takes the carried box's zone tone when it would land on a zone that takes that box, on a shelf whose
     // cue fits it, or on a stack level (a truck bed's) that would take it now: loadable, its cue fitting (hint.storage
@@ -399,9 +401,12 @@ export class LevelView {
     this.glassMaterial.color.setScalar(1 + 0.06 * warmth);
   }
 
-  /** The storage slot `id` of this frame's snapshot (index kept from load: the list never changes during a level). */
-  private slotAt(snapshot: GameSnapshot, id: string): StorageSlotState | null {
-    const i = this.slotIndex.get(id);
+  /**
+   * The storage slot `id` of this frame's snapshot (index kept from load: the list never changes during a level); null
+   * for none (hint.storage below a unit's base level: a belt's table face).
+   */
+  private slotAt(snapshot: GameSnapshot, id: string | null): StorageSlotState | null {
+    const i = id !== null ? this.slotIndex.get(id) : undefined;
     return i !== undefined ? (snapshot.storageSlots[i] ?? null) : null;
   }
 
@@ -640,7 +645,8 @@ export class LevelView {
     const tone = slot.destined ? this.sparkleTones.get(slot.destined.color) : undefined;
     if (!tone || !unit) return;
     const p = unit.burstAt(slot, cameraYaw, this.burstPlace);
-    this.takeBurst()?.play('slot', p.x, p.y, p.z, p.yaw, tone, DROP_GLIDE_SEC, p.halfW, p.halfH);
+    // As the box lands: a dropped box glides first; one a belt brings is already there (the unit's own delay).
+    this.takeBurst()?.play('slot', p.x, p.y, p.z, p.yaw, tone, unit.landDelay ?? DROP_GLIDE_SEC, p.halfW, p.halfH);
   }
 
   /** A stack zone was just completed: its boxes glow one after another, bottom → top, once the last has landed. */
@@ -742,7 +748,7 @@ export class LevelView {
     const rng = createRng(`${level.id}:decor`);
     const floor = new PartList();
     addFloor(floor, level, theme);
-    // What storage paints on the floor (a rack's loading line in front of every column), unit by unit.
+    // What storage paints on the floor (the loading line in front of every rack column and belt input), unit by unit.
     for (const unit of storageOf(level)) STORAGE_RENDER[unit.skin].paintFloor?.(floor, unit, level, theme);
     this.root.add(this.mesh(floor.build(), mats.painted, false));
 

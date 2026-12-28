@@ -1,4 +1,5 @@
 import { STORAGE_SKINS, storageColumnsOf } from '../core/storage';
+import { conveyorsOf } from '../core/conveyors';
 import type { CellPos, Facing, LevelData, StorageAccess, StorageSkin, StorageSupport } from '../core/types';
 
 const EMPTY: readonly number[] = Object.freeze([]);
@@ -23,23 +24,36 @@ export interface StorageColumn {
   /** Where it is loaded from (the floor cell in front, the door cell) and that side. */
   front: CellPos;
   facing: Facing;
-  /** Levels of the column: its slots bottom → top (a rack's 1–3, a truck's 1–2). */
+  /** Levels of the column: its slots bottom → top (a rack's 1–3, a truck's 1–2, a belt's end 1). */
   levels: number;
-  /** Index of its bottom level in the flat slot list (GameSnapshot.storageSlots); level n is firstSlot + n. */
+  /**
+   * The level of its bottom slot (its unit's base level, docs/STORAGE.md «Nivel base»: 0 at the floor; a belt's input
+   * and end exit, their belt's height): its slots are levels baseLevel ‥ baseLevel + levels − 1, and below it the
+   * column is solid (a belt's table). Every level-taking query of the grid counts levels from the floor.
+   */
+  baseLevel: number;
+  /**
+   * Index of its bottom level in the flat slot list (GameSnapshot.storageSlots): the slot of level baseLevel + n is
+   * firstSlot + n.
+   */
   firstSlot: number;
   /** Its cell is inside the map (a solid cell) rather than beyond a wall. */
   inside: boolean;
 }
 
 /**
- * Cell-indexed lookups for one level: static obstacles (shelves, plants, storage columns inside the map), resting boxes
- * (per-cell stacks and the boxes of every storage column) and zones. O(1) queries with no allocation (a cell outside
- * the map is looked up among the few columns beyond a wall). Out-of-bounds queries are safe.
+ * Cell-indexed lookups for one level: static obstacles (shelves, plants, storage columns inside the map, conveyor belt
+ * cells), the belts' button pads (floor where no box rests), resting boxes (per-cell stacks and the boxes of every
+ * storage column) and zones. O(1) queries with no allocation (a cell outside the map is looked up among the few columns
+ * beyond a wall). Out-of-bounds queries are safe.
  *
  * A storage column keeps its boxes by its support (docs/STORAGE.md «Soporte»): on shelves one box per level (`slotBox`),
  * outside every stack; in a stack a stack of its own, bottom → top, which the stack queries (height, boxAt, baseAt,
  * stackAt, pushBox, popBox, capacity) answer on its cell like a floor stack, with its levels as capacity — also beyond a
- * wall, where nothing else answers.
+ * wall, where nothing else answers. A sealed slot (`seal`) holds its box out of reach: a belt's end exit always, a belt's
+ * input while its box settles or rides (docs/CONVEYOR.md). Levels always count from the floor: a column's slots start
+ * at its base level (StorageColumn.baseLevel: a belt's ends, on its table), and below it there is no slot to store in
+ * or lift from.
  */
 export class LevelGrid {
   readonly width: number;
@@ -50,8 +64,13 @@ export class LevelGrid {
   readonly columns: readonly StorageColumn[];
   /** Total storage slots (levels of every column). */
   readonly slotCount: number;
-  /** 1 = shelf, plant or storage column inside the map (a dock's door cells are plain floor). */
+  /** 1 = shelf, plant, storage column inside the map or belt cell (a dock's door cells are plain floor). */
   private readonly blocked: Uint8Array;
+  /**
+   * Per cell: the belt (level.conveyors index) whose button pad is there (docs/CONVEYOR.md H2b), or -1. Floor the
+   * forklift drives over, where no box is ever set down (canTakeBox).
+   */
+  private readonly pads: Int16Array;
   /** Per cell: indices (into the level's box list) of the boxes resting there, bottom → top. */
   private readonly stacks: number[][];
   /** Per storage column of support `stack`: the boxes on it, bottom → top (empty for shelves). */
@@ -66,6 +85,8 @@ export class LevelGrid {
   private readonly slotBoxes: Int32Array;
   /** Per storage slot: its column. */
   private readonly slotColumn: Int32Array;
+  /** Per storage slot: 1 while its box is out of reach (never lifted): see seal. */
+  private readonly sealed: Uint8Array;
 
   constructor(level: LevelData) {
     const { width, depth } = level.size;
@@ -73,6 +94,7 @@ export class LevelGrid {
     this.depth = depth;
     this.stackLimit = level.stackLimit ?? 1;
     this.blocked = new Uint8Array(width * depth);
+    this.pads = new Int16Array(width * depth).fill(-1);
     this.stacks = Array.from({ length: width * depth }, () => []);
     this.zones = new Int32Array(width * depth).fill(-1);
     this.columnOf = new Int32Array(width * depth).fill(-1);
@@ -101,6 +123,7 @@ export class LevelGrid {
         front: ref.front,
         facing: ref.facing,
         levels: ref.cues.length,
+        baseLevel: ref.baseLevel,
         firstSlot: ref.firstSlot,
         inside,
       });
@@ -111,6 +134,14 @@ export class LevelGrid {
     this.slotBoxes = new Int32Array(this.slotCount).fill(-1);
     this.slotColumn = new Int32Array(this.slotCount);
     columns.forEach((c, i) => this.slotColumn.fill(i, c.firstSlot, c.firstSlot + c.levels));
+    // A belt's end exit is filled by its belt only: its box is never lifted (docs/CONVEYOR.md). Its belt cells are solid;
+    // its button (H2b) is a pad on the floor, where no box rests.
+    this.sealed = new Uint8Array(this.slotCount);
+    for (const c of columns) if (c.access === 'belt') this.sealed.fill(1, c.firstSlot, c.firstSlot + c.levels);
+    conveyorsOf(level).forEach((belt, b) => {
+      for (const cell of belt.cells) if (this.inBounds(cell.x, cell.z)) this.blocked[this.index(cell.x, cell.z)] = 1;
+      if (belt.button && this.inBounds(belt.button.x, belt.button.z)) this.pads[this.index(belt.button.x, belt.button.z)] = b;
+    });
     this.columnStacks = columns.map(() => []);
     level.zones.forEach((zone, i) => (this.zones[this.index(zone.x, zone.z)] = i));
     // Boxes sharing a floor cell are listed bottom → top; a box stored in a column (a rack cell, a truck's bed cell
@@ -119,8 +150,8 @@ export class LevelGrid {
       const c = this.columnAt(box.x, box.z);
       if (c >= 0 && box.level !== undefined) {
         const column = columns[c];
-        if (column.support === 'shelves') this.slotBoxes[column.firstSlot + box.level] = i;
-        else this.columnStacks[c][box.level] = i;
+        if (column.support === 'shelves') this.slotBoxes[this.slotOf(c, box.level)] = i;
+        else this.columnStacks[c][box.level - column.baseLevel] = i;
       } else this.stacks[this.index(box.x, box.z)].push(i);
     });
   }
@@ -143,12 +174,18 @@ export class LevelGrid {
 
   /**
    * Floor cell (no shelf / plant / storage column), either empty or holding a stack with room for one more box. A
-   * storage column never is one: it is loaded from its front only (Interaction, GameState: the aimed column).
+   * storage column never is one: it is loaded from its front only (Interaction, GameState: the aimed column); nor is a
+   * belt's button pad (H2b: no box is ever set down there).
    */
   canTakeBox(x: number, z: number): boolean {
     if (!this.inBounds(x, z)) return false;
     const i = this.index(x, z);
-    return this.blocked[i] === 0 && this.stacks[i].length < this.stackLimit;
+    return this.blocked[i] === 0 && this.pads[i] < 0 && this.stacks[i].length < this.stackLimit;
+  }
+
+  /** The belt (level.conveyors index) whose button pad is on this cell (docs/CONVEYOR.md H2b), or -1. */
+  padAt(x: number, z: number): number {
+    return this.inBounds(x, z) ? this.pads[this.index(x, z)] : -1;
   }
 
   /** Most boxes the cell's stack may hold: a stack column's levels, else the level's stack limit. */
@@ -217,10 +254,21 @@ export class LevelGrid {
     return this.inBounds(x, z) ? this.zones[this.index(x, z)] : -1;
   }
 
-  /** Flat slot index of `level` in storage column `column`, or -1 when out of range. */
+  /**
+   * Flat slot index of `level` in storage column `column`, or -1 when out of range: above its top, or below its base
+   * level (a belt's table face: no slot there).
+   */
   slotOf(column: number, level: number): number {
     const c = this.columns[column];
-    return c && level >= 0 && level < c.levels ? c.firstSlot + level : -1;
+    if (!c) return -1;
+    const k = level - c.baseLevel;
+    return k >= 0 && k < c.levels ? c.firstSlot + k : -1;
+  }
+
+  /** The highest level the forks can be set to at storage column `column`: its top slot's (-1 for no column). */
+  topLevel(column: number): number {
+    const c = this.columns[column];
+    return c ? c.baseLevel + c.levels - 1 : -1;
   }
 
   /** Box resting at a storage slot (on its shelf, or at its height of its column's stack), or -1. */
@@ -233,43 +281,58 @@ export class LevelGrid {
 
   /**
    * A box may be stored at `level` of `column` now: a shelf is free; in a stack it is the next level up (on what is
-   * there) and the column has room.
+   * there) and the column has room. Never below its base level (a belt's table face).
    */
   canStore(column: number, level: number): boolean {
     const slot = this.slotOf(column, level);
     if (slot < 0) return false;
-    return this.columns[column].support === 'shelves' ? this.slotBoxes[slot] < 0 : level === this.columnStacks[column].length;
+    const c = this.columns[column];
+    return c.support === 'shelves' ? this.slotBoxes[slot] < 0 : level - c.baseLevel === this.columnStacks[column].length;
   }
 
   /**
    * The box a pick at `level` of `column` would lift, or -1: on shelves the box on that shelf; in a stack only its top
-   * box, at its own level (docs/STORAGE.md rule 9: never one from under another).
+   * box, at its own level (docs/STORAGE.md rule 9: never one from under another); never a sealed slot's, and nothing
+   * below its base level.
    */
   liftableAt(column: number, level: number): number {
     const slot = this.slotOf(column, level);
-    if (slot < 0) return -1;
+    if (slot < 0 || this.sealed[slot] === 1) return -1;
     if (this.columns[column].support === 'shelves') return this.slotBoxes[slot];
     const stack = this.columnStacks[column];
-    return level === stack.length - 1 ? stack[level] : -1;
+    const k = slot - this.columns[column].firstSlot;
+    return k === stack.length - 1 ? stack[k] : -1;
   }
 
   /** Store a box at `level` of `column` (shelves: that shelf; a stack: on top, which is that level). Returns its level. */
   putBox(column: number, level: number, boxIndex: number): number {
     const c = this.columns[column];
     if (c.support === 'shelves') {
-      this.slotBoxes[c.firstSlot + level] = boxIndex;
+      this.slotBoxes[this.slotOf(column, level)] = boxIndex;
       return level;
     }
     const stack = this.columnStacks[column];
     stack.push(boxIndex);
-    return stack.length - 1;
+    return c.baseLevel + stack.length - 1;
   }
 
   /** Take the box out of `level` of `column` (in a stack: the top one, which is that level). */
   takeBox(column: number, level: number): void {
     const c = this.columns[column];
-    if (c.support === 'shelves') this.slotBoxes[c.firstSlot + level] = -1;
+    if (c.support === 'shelves') this.slotBoxes[this.slotOf(column, level)] = -1;
     else this.columnStacks[column].pop();
+  }
+
+  /**
+   * Seal (or unseal) storage slot `slot`: its box stays out of reach, never a pick target (liftableAt). A belt's input
+   * while its box settles there or rides on (docs/CONVEYOR.md); a belt's end exit is sealed for good.
+   */
+  seal(slot: number, sealed: boolean): void {
+    if (slot >= 0 && slot < this.slotCount) this.sealed[slot] = sealed ? 1 : 0;
+  }
+
+  isSealed(slot: number): boolean {
+    return slot >= 0 && slot < this.slotCount && this.sealed[slot] === 1;
   }
 
   private index(x: number, z: number): number {

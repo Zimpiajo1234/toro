@@ -13,6 +13,8 @@ import {
   LevelGrid,
   POS_SHELF,
   POS_STACK,
+  boxCode,
+  canLift,
   carrySearch,
   deadEndCorridors,
   deadEnds,
@@ -23,14 +25,16 @@ import {
   pickupStarts,
   reachableFrom,
   replayMoves,
+  routeOf,
   solve,
   stacksOf,
 } from './solver';
 
 /*
  * The special levels (src/data/levels/especiales/, outside LEVELS) and the «Benchmark» of test mode: every storage
- * rack mechanic of docs/RACKS.md and the loading dock of docs/DOCKS.md in one small, crowded warehouse (plan
- * «estanterías almacenables + Benchmark», fase 3; muelles de carga, 2026-09-30).
+ * rack mechanic of docs/RACKS.md, the loading dock of docs/DOCKS.md and the conveyor belt of docs/CONVEYOR.md in one
+ * small, crowded warehouse (plan «estanterías almacenables + Benchmark», fase 3; muelles de carga, 2026-09-30; cinta
+ * transportadora H1, 2026-10-01; su salida lateral, H3, 2026-12-28).
  */
 
 const source = SPECIAL_LEVEL_SOURCES.find((s) => s.level.id === BENCHMARK_ID)!;
@@ -80,8 +84,10 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(level.size.depth).toBeLessThanOrEqual(11);
   });
 
-  it('asks for every kind of target: floor zones by colour, by symbol and exact; slot cues of the three kinds and «libre» slots', () => {
-    expect(new Set(level.zones.map((z) => matchKind(criteriaOf(z))))).toEqual(new Set(['color', 'symbol', 'exact']));
+  it('asks for every kind of target: floor zones by symbol and exact, the belt\'s exits by colour (its side one) and exact; slot cues of the three kinds and «libre» slots', () => {
+    expect(new Set(level.zones.map((z) => matchKind(criteriaOf(z))))).toEqual(new Set(['symbol', 'exact']));
+    // The coral floor zone became the belt's side exit (H3).
+    expect(slots.filter((s) => s.unit.skin === 'beltOut').map((s) => matchKind(s.cue!))).toEqual(['exact', 'color']);
     const cues = slots.filter((s) => s.unit.skin === 'rack').map((s) => s.cue);
     expect(new Set(cues.filter((c) => c !== null).map((c) => matchKind(c!)))).toEqual(new Set(['color', 'symbol', 'exact']));
     expect(cues.some((c) => c === null)).toBe(true);
@@ -121,8 +127,11 @@ describe('Benchmark (especiales/benchmark.level)', () => {
   });
 
   it('has two racks of 3 slots per column, one front toward the default camera and one back to it, a wooden shelf one cell past an end', () => {
-    const racks = storageOf(level).filter(isFrontUnit);
-    expect(racks.map((r) => r.skin)).toEqual(['rack', 'rack']);
+    const fronts = storageOf(level).filter(isFrontUnit);
+    // Loaded from the front: the two racks and the conveyor belt's input (docs/CONVEYOR.md: a slot on its table, at
+    // level 1).
+    expect(fronts.map((r) => r.skin)).toEqual(['rack', 'rack', 'beltIn']);
+    const racks = fronts.filter((r) => r.skin === 'rack');
     for (const rack of racks) for (const column of rack.columns) expect(column).toHaveLength(3);
     // The default camera sits toward +x / +z: a front facing south or east looks at it, north or west turns its back.
     const toCamera = (facing: string) => facing === 'south' || facing === 'east';
@@ -162,9 +171,96 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     for (const { side } of dockRailsOf(level)) expect(level.decor.plants.some((pl) => pl.x === side.x && pl.z === side.z), `${side.x},${side.z}`).toBe(true);
   });
 
+  it('has a short conveyor belt (docs/CONVEYOR.md): one floor cell, a table at level 1, from its «libre» input to an end exit and a side exit (H3) only the belt loads, each destined to one box', () => {
+    expect(level.conveyors).toHaveLength(1);
+    const [belt] = level.conveyors!;
+    expect(belt.cells.map((c) => [c.x, c.z, c.piece, c.height])).toEqual([[8, 1, 'suelo', 1]]);
+    const unitOf = (id: string) => storageOf(level).find((u) => u.id === id)!;
+    const [input, output] = [unitOf(belt.input), unitOf(belt.output)];
+    expect([input.skin, input.x, input.z, output.skin, output.x, output.z]).toEqual(['beltIn', 8, 2, 'beltOut', 8, 0]);
+    expect(input.columns).toEqual([[null]]);
+    expect(output.columns).toEqual([[{ color: 'coral', symbol: 'cross' }]]);
+    // Both on the table: their slot at level 1, A's loaded like a rack's level-1 slot (F once).
+    expect([input.baseLevel, output.baseLevel]).toEqual([1, 1]);
+    // The side exit «coral» beside its one cell, on the same table, facing it.
+    expect(belt.exits).toEqual([{ unit: 's2', cell: 0 }]);
+    expect(unitOf('s2')).toMatchObject({ skin: 'beltOut', x: 9, z: 1, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'coral' }]], baseLevel: 1 });
+    const side = grid.positionOfSlot('s2:0:1');
+    // Its box is the one coral ✚; the exits' positions are fed by the input's: a box set down there rides in.
+    const exit = grid.positionOfSlot(`${output.id}:0:1`);
+    const entry = grid.positionOfSlot(`${input.id}:0:1`);
+    expect([grid.feeds[entry], grid.fedBy[exit]]).toEqual([[side, exit], entry]);
+    const destinies = levelDestinies(level)!;
+    expect(destinies.slots[slots.findIndex((s) => s.unit.id === output.id)]).toMatchObject({ color: 'coral', symbol: 'cross' });
+    expect(level.boxes.filter((b) => b.color === 'coral' && b.symbol === 'cross')).toHaveLength(1);
+    expect(destinies.slots[slots.findIndex((s) => s.unit.id === 's2')]).toMatchObject({ color: 'coral', symbol: 'diamond' });
+    // The trap: the coral ✚ fits «coral» too, so it turns off there while that exit is free; once the coral ◆ fills it, B.
+    const cross = boxCode({ color: 'coral', symbol: 'cross' });
+    const diamond = boxCode({ color: 'coral', symbol: 'diamond' });
+    const begin = stacksOf(grid, level);
+    expect([routeOf(grid, begin, entry, cross), routeOf(grid, begin, entry, diamond)]).toEqual([side, side]);
+    const filled = begin.map((stack, pos) => (pos === side ? diamond : stack));
+    expect(routeOf(grid, filled, entry, cross)).toBe(exit);
+    // The shortest plan sends each down the belt in one move (the ride counts none), the coral ◆ first, and never picks
+    // from an exit.
+    const plan = shortestPlan().plan!;
+    expect(plan.filter((m) => m.drop === exit || m.drop === side).map((m) => m.drop)).toEqual([side, exit]);
+    expect(plan.some((m) => m.from === side)).toBe(false);
+    expect(plan.some((m) => m.from === exit || m.drop === entry)).toBe(false);
+    let stacks = stacksOf(grid, level);
+    for (const m of plan) {
+      expect(canLift(grid, stacks, exit)).toBe(false);
+      const next = lift(stacks, m.from);
+      next[m.drop] += stacks[m.from].slice(-1);
+      stacks = next;
+    }
+    expect(stacks[exit].length).toBe(1);
+  });
+
+  it('its belt has a button (H2b: a pad on the floor) right beside A (H2c), against its west side: driven onto from the floor around it; any box may now park at B and come back', () => {
+    const [belt] = level.conveyors!;
+    expect(belt.button).toEqual({ x: 7, z: 2 });
+    const exit = grid.positionOfSlot('s1:0:1');
+    const entry = grid.positionOfSlot('e1:0:1');
+    const pad = cell(belt.button!);
+    // Floor (never a drop, never a pick or drop pose), pressed standing on it; A's front cell, south-east of it, A's.
+    expect([grid.solid[pad], grid.pads[pad]]).toEqual([0, 1]);
+    expect(grid.pressFrom[exit]).toEqual([pad]);
+    expect(grid.front[entry]).toBe(cell({ x: 8, z: 3 }));
+    // East of it, A (its table); every other side is floor to drive onto it from: (7,3), (6,2) and (7,1).
+    const sides = [0, 1, 2, 3].map((d) => grid.step(pad, d));
+    expect(sides[0]).toBe(cell({ x: 8, z: 2 }));
+    expect(grid.solid[sides[0]]).toBe(1);
+    expect(sides.slice(1).map((c) => grid.cellOf(c))).toEqual([
+      { x: 7, z: 3 },
+      { x: 6, z: 2 },
+      { x: 7, z: 1 },
+    ]);
+    expect(sides.slice(1).every((c) => grid.solid[c] === 0)).toBe(true);
+    // Once the yellow ● in front of A is out of the way, a wrong box ridden to B is lifted «from» B (the button).
+    let stacks = stacksOf(grid, level);
+    const yellow = cell({ x: 8, z: 3 });
+    const parked = lift(stacks, yellow);
+    parked[exit] += stacks[yellow];
+    stacks = parked;
+    expect(lockedAt(grid, stacks, exit)).toBe(false);
+    expect(canLift(grid, stacks, exit)).toBe(true);
+    const region = reachableFrom(grid, occupancyOf(grid, stacks), cell(level.forklift));
+    expect(pickupStarts(grid, region, exit)).toEqual(pickupStarts(grid, region, entry));
+    expect(pickupStarts(grid, region, exit)).toHaveLength(1);
+  });
+
   it('every column can be loaded: its front (door) cell and the cell behind it are floor, and no zone stands there', () => {
-    const columns = storageColumnsOf(level).map((c) => ({ id: `${c.unit.id}:${c.column}`, front: c.front, facing: c.facing }));
-    expect(columns).toHaveLength(4 + beds.length);
+    // The conveyor belt's exits are the columns the forklift never loads (docs/CONVEYOR.md): their belt brings their
+    // box in, from the belt cell right in front of each (its last one; the side exit's, H3, the same: it has only one).
+    const [belt] = level.conveyors!;
+    const exits = storageColumnsOf(level).filter((c) => c.unit.access.kind === 'belt');
+    const last = belt.cells.at(-1)!;
+    expect(exits.map((c) => [c.unit.id, c.front.x, c.front.z])).toEqual([belt.output, belt.exits![0].unit].map((id) => [id, last.x, last.z]));
+    const loadable = storageColumnsOf(level).filter((c) => c.unit.access.kind !== 'belt');
+    const columns = loadable.map((c) => ({ id: `${c.unit.id}:${c.column}`, front: c.front, facing: c.facing }));
+    // The racks' 4 columns, the belt's input, the truck's bed columns.
+    expect(columns).toHaveLength(4 + 1 + beds.length);
     for (const { id, front, facing } of columns) {
       const behind = { x: front.x + FACING_X[facing], z: front.z + FACING_Z[facing] };
       for (const c of [front, behind]) {
@@ -264,19 +360,27 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(drops(grid).length).toBeGreaterThan(10);
   });
 
-  it('no zone, floor box or the forklift starts hidden from the default camera behind a shelf, rack, plant or stack', () => {
+  it('no zone, floor box or the forklift starts hidden from the default camera behind a shelf, rack, plant or stack; the button pad only behind A\'s table', () => {
     // As levels.test.ts hiddenItems: the cells east, south and south-east of an item stand between it and the camera.
     // (The front cells of the rack that turns its back to the camera are hidden on purpose: read it or turn Q / E.)
     const stacks = stacksOf(grid, level);
     const blocks = (x: number, z: number) => x < grid.width && z < grid.depth && (grid.solid[grid.index(x, z)] === 1 || stacks[grid.index(x, z)].length >= 2);
+    const toCamera = [
+      [1, 0],
+      [0, 1],
+      [1, 1],
+    ] as const;
     const hidden = [...level.zones, ...level.boxes.filter((b) => !isStored(b)), { id: 'forklift', ...level.forklift }].filter((item) =>
-      [
-        [1, 0],
-        [0, 1],
-        [1, 1],
-      ].some(([dx, dz]) => blocks(item.x + dx, item.z + dz)),
+      toCamera.some(([dx, dz]) => blocks(item.x + dx, item.z + dz)),
     );
     expect(hidden.map((i) => i.id)).toEqual([]);
+    // The belt's button pad (H2b: flat, it hides nothing) stands right beside A on purpose (H2c, «justo al lado de la
+    // máquina»): A's table, east of it, hides its north-east corner from the default camera, and nothing else stands
+    // between them (south and south-east, floor), so its south and west sides show, and lit, its light on the floor
+    // round it (views/ConveyorView BeltButton, BELT_BUTTON_HALO).
+    const pad = level.conveyors![0].button!;
+    expect(toCamera.map(([dx, dz]) => blocks(pad.x + dx, pad.z + dz))).toEqual([true, false, false]);
+    expect(cell({ x: pad.x + 1, z: pad.z })).toBe(cell(storageOf(level).find((u) => u.id === level.conveyors![0].input)!));
   });
 
   it('the solver finds a shortest plan (exact) that replays; the greedy search solves it too, but only with parking', () => {
@@ -316,10 +420,11 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(result.checked).toBeGreaterThan(result.explored);
   });
 
-  it('with the lock the shortest plan never lifts a box off its destiny: 14 moves, each box placed once and for good', () => {
+  it('with the lock the shortest plan never lifts a box off its destiny: 15 moves, each box placed once and for good', () => {
     const plan = shortestPlan().plan!;
-    // 12 boxes + the mint swap's park + the wrong truck load's park.
-    expect(plan).toHaveLength(14);
+    // 13 boxes + the mint swap's park + the wrong truck load's park.
+    expect(level.boxes).toHaveLength(13);
+    expect(plan).toHaveLength(15);
     let stacks = stacksOf(grid, level);
     for (const move of plan) {
       expect(lockedAt(grid, stacks, move.from), `move from ${move.from}`).toBe(false);
@@ -327,21 +432,25 @@ describe('Benchmark (especiales/benchmark.level)', () => {
       next[move.drop] += stacks[move.from].slice(-1);
       stacks = next;
     }
-    // Every target ends full and locked: 3 zones + 6 slots with a cue (one box each) and the truck's 2 bed columns
-    // (one box per level).
-    const targets = stacks.map((stack, pos) => ({ stack, steps: grid.steps[pos] })).filter((t) => t.steps !== null);
-    expect(targets).toHaveLength(9 + beds.length);
+    // Every target ends full and locked: 2 zones + 6 slots with a cue + the belt's two exits (one box each) and the
+    // truck's 2 bed columns (one box per level).
+    // (Past the positions, the belt's arrivals: empty, no box of its exits may come back.)
+    expect(stacks.slice(grid.posCount)).toEqual(['']);
+    const ends = stacks.slice(0, grid.posCount);
+    const targets = ends.map((stack, pos) => ({ stack, steps: grid.steps[pos] })).filter((t) => t.steps !== null);
+    expect(targets).toHaveLength(10 + beds.length);
     expect(targets.every((t) => t.stack.length === t.steps!.length)).toBe(true);
-    expect(stacks.every((_, pos) => grid.steps[pos] === null || lockedAt(grid, stacks, pos))).toBe(true);
+    expect(ends.every((_, pos) => grid.steps[pos] === null || lockedAt(grid, stacks, pos))).toBe(true);
   });
 
-  it('metrics: repartos 1, huecos 12 (6 with a cue, 6 «libre»), camion 4 (3 with a cue, 1 «libre»), traps; its «dificultad:» targets all hold', () => {
+  it('metrics: repartos 1, huecos 12 (6 with a cue, 6 «libre»), camion 4 (3 with a cue, 1 «libre»), cinta 1 (1 floor cell, a side exit, its button), traps; its «dificultad:» targets all hold', () => {
     const m = levelMetrics(level, { skipMoves: true });
     expect(m.sortings).toBe(1);
     expect(m.slots).toEqual({ total: 12, cued: 6, free: 6 });
     expect(m.trucks).toEqual({ trucks: 1, columns: 2, levels: 4, cued: 3, free: 1, loaded: 1 });
+    expect(m.belts).toEqual({ belts: 1, cells: 1, floor: 1, exits: 1, cued: 1, buttons: 1, sides: 1 });
     expect(m.traps).toBeGreaterThan(0);
-    expect(source.targets.map((t) => t.metric)).toEqual(expect.arrayContaining(['movimientos', 'repartos', 'huecos', 'camion', 'trampas', 'libre']));
+    expect(source.targets.map((t) => t.metric)).toEqual(expect.arrayContaining(['movimientos', 'repartos', 'huecos', 'camion', 'cinta', 'trampas', 'libre']));
     const failed = checkLevelTargets(level, source.targets).filter((c) => !c.ok);
     expect(failed.map((c) => `${formatTarget(c.target)}: medido ${formatRange(c.range)}`)).toEqual([]);
   });

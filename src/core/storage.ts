@@ -39,14 +39,20 @@ export interface StorageSkinRow {
    * rule 7; validateLevel fills them, the canonical `.level` form leaves those implicit ones out: data/asciiLevel).
    */
   readonly fillToMax: boolean;
-  /** How a drop and a pick sound (metal = slotDrop / slotLift, wood = truckDrop / pickup): audio/AudioEngine. */
-  readonly sound: 'metal' | 'wood';
+  /**
+   * How a drop and a pick sound (metal = slotDrop / slotLift, wood = truckDrop / pickup, belt = beltDrop / pickup):
+   * audio/AudioEngine.
+   */
+  readonly sound: 'metal' | 'wood' | 'belt';
 }
 
 /**
  * One row per skin (docs/STORAGE.md): adding a skin = a row here, its words (STORAGE_WORDS) and its drawing. The key
- * order is the order of a level's units (rule 12: racks, then trucks). `chars` are the canonical letters of before the
- * shared model (three trucks are written T, C, U), so the canonical form of every level stays the same.
+ * order is the order of a level's units (rule 12: racks, then trucks, then the belts' inputs and end exits). `chars` are
+ * the canonical letters of before the shared model (three trucks are written T, C, U), so the canonical form of every
+ * level stays the same. A conveyor belt (docs/CONVEYOR.md) is two skins, one row per access: its input (`front`, loaded
+ * like a rack slot, at its belt's height: its unit's base level) and its end exit (`belt`, never engaged: the belt
+ * fills it); one drawing serves both.
  */
 export const STORAGE_SKINS: { readonly [S in StorageSkin]: StorageSkinRow } = {
   rack: {
@@ -70,6 +76,30 @@ export const STORAGE_SKINS: { readonly [S in StorageSkin]: StorageSkinRow } = {
     chars: 'TCUVWXYZKLMNO',
     fillToMax: true,
     sound: 'wood',
+  },
+  beltIn: {
+    support: 'shelves',
+    // A belt's input (docs/CONVEYOR.md): one level, «libre», on its belt's table (its base level: 1 for a floor belt,
+    // a rack's level-1 slot); the box rides on from there.
+    maxLevels: 1,
+    maxColumns: 1,
+    access: 'front',
+    idPrefix: 'e',
+    chars: 'ADFJ',
+    fillToMax: false,
+    sound: 'belt',
+  },
+  beltOut: {
+    support: 'shelves',
+    // A belt's exits: one level with its cue (its end exit may be «libre»), at its belt's height too, filled by the belt
+    // only. Its side exits (H3) are the same thing beside the belt: the belt says which is which (LevelConveyor.exits).
+    maxLevels: 1,
+    maxColumns: 1,
+    access: 'belt',
+    idPrefix: 's',
+    chars: 'BEGK',
+    fillToMax: false,
+    sound: 'belt',
   },
 };
 
@@ -133,9 +163,31 @@ export const STORAGE_WORDS: { readonly [S in StorageSkin]: StorageWords } = {
     level: 'nivel',
     en: { list: 'trucks', one: 'truck', level: 'level', at: 'on', cell: 'a truck bed cell', itsLevel: 'its truck level' },
   },
+  beltIn: {
+    name: 'cinta entrada',
+    the: 'la entrada de la cinta',
+    a: 'una entrada de cinta',
+    many: 'entradas de cinta',
+    one: 'una',
+    together: 'pegadas',
+    of: 'de la entrada de cinta',
+    level: 'entrada',
+    en: { list: 'beltInputs', one: 'belt input', level: 'level', at: 'on', cell: 'a belt input cell', itsLevel: 'its level' },
+  },
+  beltOut: {
+    name: 'cinta final',
+    the: 'la salida final de la cinta',
+    a: 'una salida final de cinta',
+    many: 'salidas finales de cinta',
+    one: 'una',
+    together: 'pegadas',
+    of: 'de la salida final de cinta',
+    level: 'final',
+    en: { list: 'beltExits', one: 'belt exit', level: 'level', at: 'in', cell: 'a belt exit cell', itsLevel: 'its level' },
+  },
 };
 
-/** A level's storage units (none → an empty list): racks, then trucks (rule 12). */
+/** A level's storage units (none → an empty list): racks, then trucks, then the belts' inputs and end exits (rule 12). */
 export function storageOf(level: Pick<LevelData, 'storage'>): readonly LevelStorage[] {
   return level.storage ?? [];
 }
@@ -149,33 +201,57 @@ export function hasStorage(level: Pick<LevelData, 'storage'>): boolean {
   return (level.storage?.length ?? 0) > 0;
 }
 
-/** Id of a storage slot, in every skin: `${unitId}:${column}:${level}` (column and level from 0; level 0 = bottom). */
+/**
+ * Id of a storage slot, in every skin: `${unitId}:${column}:${level}` (column from 0; `level` its level, from its
+ * unit's base level up: 0 = at the floor).
+ */
 export function slotIdOf(unitId: string, column: number, level: number): string {
   return `${unitId}:${column}:${level}`;
 }
 
-/** The side a unit is loaded from: its front's facing; through a door, TRUCK_FACING[wall] (into the room). */
-export function facingOf(unit: Pick<LevelStorage, 'access'>): Facing {
-  return unit.access.kind === 'front' ? unit.access.facing : TRUCK_FACING[unit.access.wall];
+/**
+ * The level of a unit's bottom slot (LevelStorage.baseLevel, docs/STORAGE.md «Nivel base»): 0 at the floor (every rack
+ * and truck); a conveyor belt's input and end exit, their belt's height. Below it the unit is solid.
+ */
+export function baseLevelOf(unit: Pick<LevelStorage, 'baseLevel'>): number {
+  return unit.baseLevel ?? 0;
 }
 
 /**
- * The cell of `column` (0 = the unit's first): a front unit's own map cell (core/racks `rackCellOf`); a door unit's
- * cell outside the map, one step beyond the wall from its door cell (core/docks `truckCellOf`: z = -1 / x = -1). A box
- * stored in the column rests there.
+ * The closed sides of a front column standing above the floor (docs/STORAGE.md «Nivel base»: a belt's input, its black
+ * side guards, docs/CONVEYOR.md): over its solid base it is open toward its front only, its two side edges closed
+ * `inset` (u) into its cell. The render draws its guards up to there (render/builders/conveyor) and the empty tines meet
+ * them there (logic/collision SolidBase); a load meets its slot's walls as at a rack (RACK_WALL, at the cell's edges),
+ * its drawn box well clear of the guards.
+ */
+export const BASE_GUARD = { inset: 0.06 } as const;
+
+/**
+ * The side a unit is loaded from: its front's facing (a belt's end exit: the side its belt comes in from); through a
+ * door, TRUCK_FACING[wall] (into the room).
+ */
+export function facingOf(unit: Pick<LevelStorage, 'access'>): Facing {
+  return unit.access.kind === 'door' ? TRUCK_FACING[unit.access.wall] : unit.access.facing;
+}
+
+/**
+ * The cell of `column` (0 = the unit's first): a front or belt unit's own map cell (core/racks `rackCellOf`); a door
+ * unit's cell outside the map, one step beyond the wall from its door cell (core/docks `truckCellOf`: z = -1 / x = -1).
+ * A box stored in the column rests there.
  */
 export function cellOf(unit: Pick<LevelStorage, 'x' | 'z' | 'access'>, column: number): CellPos {
   const { x, z, access } = unit;
-  return access.kind === 'front' ? rackCellOf({ x, z, facing: access.facing }, column) : truckCellOf({ x, z, wall: access.wall }, column);
+  return access.kind === 'door' ? truckCellOf({ x, z, wall: access.wall }, column) : rackCellOf({ x, z, facing: access.facing }, column);
 }
 
 /**
- * Where the forklift stands to load `column`, facing it: the floor cell in front of it (core/racks `frontCellOf`), or
- * its door cell, a map cell against the wall (core/docks `truckFrontOf`).
+ * Where `column` is loaded from, facing it: the floor cell in front of it where the forklift stands (core/racks
+ * `frontCellOf`), or its door cell, a map cell against the wall (core/docks `truckFrontOf`); for a belt's end exit, the
+ * belt's last cell (the forklift never stands there: the belt fills it).
  */
 export function frontOf(unit: Pick<LevelStorage, 'x' | 'z' | 'access'>, column: number): CellPos {
   const { x, z, access } = unit;
-  return access.kind === 'front' ? frontCellOf({ x, z, facing: access.facing }, column) : truckFrontOf({ x, z, wall: access.wall }, column);
+  return access.kind === 'door' ? truckFrontOf({ x, z, wall: access.wall }, column) : frontCellOf({ x, z, facing: access.facing }, column);
 }
 
 /** One column of a level's storage, flattened: unit by unit, column by column. */
@@ -190,7 +266,9 @@ export interface StorageColumnRef {
   facing: Facing;
   /** Its levels' cues, bottom → top (null = «libre»). */
   cues: readonly (ZoneCriteria | null)[];
-  /** Index of its bottom level in storageSlotsOf (level n is firstSlot + n). */
+  /** The level of its bottom slot (its unit's baseLevelOf): its levels are baseLevel ‥ baseLevel + cues.length − 1. */
+  baseLevel: number;
+  /** Index of its bottom level in storageSlotsOf (level baseLevel + n is firstSlot + n). */
   firstSlot: number;
 }
 
@@ -200,8 +278,9 @@ export function storageColumnsOf(level: Pick<LevelData, 'storage'>): StorageColu
   let firstSlot = 0;
   storageOf(level).forEach((unit, unitIndex) => {
     const facing = facingOf(unit);
+    const baseLevel = baseLevelOf(unit);
     unit.columns.forEach((cues, column) => {
-      out.push({ unit, unitIndex, column, cell: cellOf(unit, column), front: frontOf(unit, column), facing, cues, firstSlot });
+      out.push({ unit, unitIndex, column, cell: cellOf(unit, column), front: frontOf(unit, column), facing, cues, baseLevel, firstSlot });
       firstSlot += cues.length;
     });
   });
@@ -218,7 +297,10 @@ export interface StorageSlotRef {
   unit: LevelStorage;
   unitIndex: number;
   column: number;
-  /** 0 = the bottom level (a rack's bottom slot, a truck's bed). */
+  /**
+   * Its level: its unit's base level + its place in the column (0 = the floor: a rack's bottom slot, a truck's bed; a
+   * floor belt's input and end exit, 1).
+   */
   level: number;
   /** Its column's cell, front and facing (StorageColumnRef). */
   cell: CellPos;
@@ -229,15 +311,17 @@ export interface StorageSlotRef {
 }
 
 /**
- * Every storage slot of a level: unit by unit (racks, then trucks), column by column, bottom → top — the order of the
- * targets after the zones (core/sorting `targetsOf`), of the stored boxes' ids and of the snapshot's slots.
+ * Every storage slot of a level: unit by unit (racks, then trucks, then the belts' ends), column by column, bottom →
+ * top — the order of the targets after the zones (core/sorting `targetsOf`), of the stored boxes' ids and of the
+ * snapshot's slots.
  */
 export function storageSlotsOf(level: Pick<LevelData, 'storage'>): StorageSlotRef[] {
   const out: StorageSlotRef[] = [];
   for (const col of storageColumnsOf(level)) {
-    col.cues.forEach((cue, lvl) =>
-      out.push({ id: slotIdOf(col.unit.id, col.column, lvl), unit: col.unit, unitIndex: col.unitIndex, column: col.column, level: lvl, cell: col.cell, front: col.front, facing: col.facing, cue }),
-    );
+    col.cues.forEach((cue, k) => {
+      const lvl = col.baseLevel + k;
+      out.push({ id: slotIdOf(col.unit.id, col.column, lvl), unit: col.unit, unitIndex: col.unitIndex, column: col.column, level: lvl, cell: col.cell, front: col.front, facing: col.facing, cue });
+    });
   }
   return out;
 }

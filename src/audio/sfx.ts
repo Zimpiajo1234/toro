@@ -87,9 +87,46 @@ export const TRUCK_BED_CAVITY_HZ = 330;
 export const TRUCK_LEVEL_DAMP = 0.55;
 
 /**
+ * Conveyor belts (docs/CONVEYOR.md): the belt's electric drive while it runs, a soft hum well under the music (never a
+ * combustion rumble). Its rotor tone climbs from BELT_HUM_HZ[0] to BELT_HUM_HZ[1] as the belt eases up to speed and
+ * sinks back as it eases to rest, with a faint octave (BELT_HUM_OCTAVE), under a warm low-pass; the rubber band over
+ * its bed whispers along (BELT_HUM_WHISPER of it, band-passed noise). Level: the envelope's peak (SFX bus).
+ */
+export const BELT_HUM_HZ = [140, 196] as const;
+export const BELT_HUM_OCTAVE = 0.28;
+export const BELT_HUM_LEVEL = 0.014;
+export const BELT_HUM_WHISPER = 0.6;
+export const BELT_HUM_LOWPASS_HZ = 760;
+
+/**
+ * A belt's button (docs/CONVEYOR.md H2; a pad on the floor since H2b): pressed, a soft mechanical click — the pad giving
+ * under the forklift (a short band of noise around `hz`, a little tick tone) and, `release` s later, coming back up a
+ * touch higher and softer — at `level` (peak). Refused, it gives on nothing: a duller click (`refusedHz`) and the soft
+ * «no» of a wrong target, shorter and at `refusedBuzz` of its level, `refusedAfter` s later.
+ */
+export const BUTTON_CLICK = {
+  hz: 1650,
+  q: 2.4,
+  tone: 520,
+  level: 0.16,
+  release: 0.11,
+  refusedHz: 900,
+  refusedAfter: 0.06,
+  refusedBuzz: 0.6,
+} as const;
+
+/**
+ * A conveyor belt turning a box off into a side exit (docs/CONVEYOR.md H3): a soft wooden «clac», a guide tipping over:
+ * a short band of noise around `hz` with a low knock (`knock`) under it, at `level` (peak), quieter than the box's
+ * landing just after and well under a drop.
+ */
+export const BELT_DIVERT = { hz: 980, q: 1.8, knock: 265, level: 0.11 } as const;
+
+/**
  * Soft, tactile sound effects. Every sound is built from two primitives (filtered noise hit, enveloped
  * tone) plus the bell, the wooden marimba and a pad for the level-complete swell. Nothing is harsh; the only "no" is
- * the soft, muffled wrong-target buzz of the levels with storage (wrongBuzz).
+ * the soft, muffled wrong-target buzz of the levels with storage (wrongBuzz), and its shorter, softer echo when a belt's
+ * button can do nothing (buttonRefused).
  */
 export class SfxPlayer {
   private readonly pool: VoicePool;
@@ -208,6 +245,119 @@ export class SfxPlayer {
     this.noiseHit(t, { type: 'bandpass', freq: vary(r, (up > 0 ? 760 : 950) * c, VARIANCE), q: 1.3, peak: vary(r, up > 0 ? 0.22 : 0.14, VARIANCE), attack: 0.002, tau: up > 0 ? 0.028 : 0.018 });
     if (chimeMidi === null) return;
     this.chime(t + range(r, 0.04, 0.06), chimeMidi, final, null, match);
+  }
+
+  /**
+   * Conveyor belts: a box set down on a belt's input pad, at `t` (as it lands): a soft rubbery "tup", a short body with
+   * no floor sub and a muffled contact, lighter than the floor's felt thump. A belt's input is «libre»: it never chimes
+   * (`chimeMidi` is there for the shared drop path and is played only when given).
+   */
+  beltDrop(t: number, chimeMidi: number | null = null, final = false, match: MatchKind = 'color'): void {
+    const r = this.rng;
+    this.toneHit(t, { type: 'sine', freq: vary(r, 170, VARIANCE), freqEnd: vary(r, 112, VARIANCE), glideSec: 0.07, peak: vary(r, 0.16, VARIANCE), attack: 0.004, tau: 0.05, lowpass: 480 });
+    this.noiseHit(t, { type: 'lowpass', freq: vary(r, 520, VARIANCE), q: 0.6, peak: vary(r, 0.2, VARIANCE), attack: 0.003, tau: 0.028 });
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, 880, VARIANCE), q: 1.2, peak: vary(r, 0.1, VARIANCE), attack: 0.002, tau: 0.018 });
+    if (chimeMidi === null) return;
+    this.chime(t + range(r, 0.04, 0.06), chimeMidi, final, null, match);
+  }
+
+  /**
+   * Conveyor belts: the box comes to rest in one of the belt's exits, at `t`: a soft landing knock (the box easing to a
+   * stop on its table, inside the low skirting: a light muffled "tok", no sub), softer than a drop. Pass
+   * `chimeMidi` only when the end exit now holds its destined box: the chime in the timbre of its cue's `match`
+   * follows, as in a rack slot.
+   */
+  beltLand(t: number, chimeMidi: number | null, final = false, match: MatchKind = 'color'): void {
+    const r = this.rng;
+    this.toneHit(t, { type: 'sine', freq: vary(r, 205, VARIANCE), freqEnd: vary(r, 140, VARIANCE), glideSec: 0.06, peak: vary(r, 0.12, VARIANCE), attack: 0.005, tau: 0.045, lowpass: 560 });
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, 720, VARIANCE), q: 1.4, peak: vary(r, 0.16, VARIANCE), attack: 0.003, tau: 0.024 });
+    if (chimeMidi === null) return;
+    this.chime(t + range(r, 0.04, 0.06), chimeMidi, final, null, match);
+  }
+
+  /**
+   * Conveyor belts (H3): the box turns off the belt into a side exit, at `t`: the soft «clac» of its guide
+   * (BELT_DIVERT). The landing (beltLand) follows as it comes to rest there.
+   */
+  beltDivert(t: number): void {
+    const r = this.rng;
+    const D = BELT_DIVERT;
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, D.hz, VARIANCE), q: D.q, peak: vary(r, D.level, VARIANCE), attack: 0.003, tau: 0.016 });
+    this.toneHit(t, { type: 'sine', freq: vary(r, D.knock, VARIANCE), freqEnd: vary(r, D.knock * 0.75, VARIANCE), glideSec: 0.04, peak: vary(r, D.level * 0.7, VARIANCE), attack: 0.004, tau: 0.03, lowpass: 640 });
+  }
+
+  /**
+   * Conveyor belts: the belt's drive while it runs, from `t` for `runSec` (BELT_HUM_*): a soft electric hum that eases
+   * in and climbs in pitch over `rampSec` as the belt speeds up, holds while it cruises and sinks away as it slows to
+   * rest, with the faint whisper of its rubber band. One voice for the whole run, well under the music.
+   */
+  beltHum(t: number, runSec: number, rampSec: number): void {
+    const ctx = this.ctx;
+    const r = this.rng;
+    const start = Math.max(t, ctx.currentTime);
+    const ramp = Math.max(0.05, Math.min(rampSec, runSec / 2));
+    const end = start + Math.max(runSec, 2 * ramp);
+    const voice = new NoteVoice(ctx, this.out, this.pool);
+    const env = voice.node(gain(ctx, 0));
+    env.connect(voice.output);
+    const peak = vary(r, BELT_HUM_LEVEL, VARIANCE);
+    env.gain.setValueAtTime(0, start);
+    env.gain.linearRampToValueAtTime(peak, start + ramp);
+    env.gain.setValueAtTime(peak, end - ramp);
+    env.gain.linearRampToValueAtTime(0, end);
+    const lp = voice.node(filter(ctx, 'lowpass', BELT_HUM_LOWPASS_HZ, 0.5));
+    lp.connect(env);
+    const [low, high] = BELT_HUM_HZ;
+    for (const [ratio, level] of [
+      [1, 1],
+      [2, BELT_HUM_OCTAVE],
+    ] as const) {
+      const g = voice.node(gain(ctx, level));
+      g.connect(lp);
+      const o = voice.source(osc(ctx, 'sine', low * ratio));
+      o.frequency.setValueAtTime(low * ratio, start);
+      o.frequency.linearRampToValueAtTime(high * ratio, start + ramp);
+      o.frequency.setValueAtTime(high * ratio, end - ramp);
+      o.frequency.linearRampToValueAtTime(low * ratio, end);
+      o.connect(g);
+    }
+    const whisper = voice.node(gain(ctx, BELT_HUM_WHISPER));
+    whisper.connect(env);
+    const band = voice.node(filter(ctx, 'bandpass', vary(r, 460, VARIANCE), 0.9));
+    band.connect(whisper);
+    const src = ctx.createBufferSource();
+    src.buffer = this.noise;
+    src.loop = true;
+    voice.bufferSource(src, range(r, 0, Math.max(0, this.noise.duration - 0.5))).connect(band);
+    voice.play(start, end + 0.05);
+  }
+
+  /**
+   * Conveyor belts (H2): its button pressed and accepted, at `t`: the soft mechanical click of its pad going down and
+   * coming back up (BUTTON_CLICK). The belt's hum follows when it starts back (beltHum).
+   */
+  buttonClick(t: number): void {
+    const r = this.rng;
+    const B = BUTTON_CLICK;
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, B.hz, VARIANCE), q: B.q, peak: vary(r, B.level, VARIANCE), attack: 0.0015, tau: 0.009 });
+    this.toneHit(t, { type: 'sine', freq: vary(r, B.tone, VARIANCE), freqEnd: vary(r, B.tone * 0.85, VARIANCE), glideSec: 0.03, peak: vary(r, B.level * 0.35, VARIANCE), attack: 0.002, tau: 0.02 });
+    this.noiseHit(t + B.release, { type: 'bandpass', freq: vary(r, B.hz * 1.15, VARIANCE), q: B.q, peak: vary(r, B.level * 0.5, VARIANCE), attack: 0.0015, tau: 0.007 });
+  }
+
+  /**
+   * Conveyor belts (H2): its button pressed with nothing it can do (the belt busy, its input taken, nothing to bring
+   * back), at `t`: the pad's duller click and, just after, a short, softer version of the wrong-target «no» (wrongBuzz):
+   * muted, never an alarm.
+   */
+  buttonRefused(t: number): void {
+    const r = this.rng;
+    const B = BUTTON_CLICK;
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, B.refusedHz, VARIANCE), q: B.q * 0.7, peak: vary(r, B.level * 0.8, VARIANCE), attack: 0.002, tau: 0.012 });
+    const hum = vary(r, WRONG_BUZZ_HZ, VARIANCE);
+    const at = t + B.refusedAfter;
+    const lowpass = WRONG_BUZZ_LOWPASS_HZ;
+    this.toneHit(at, { type: 'triangle', freq: hum, freqEnd: hum * WRONG_BUZZ_SAG, glideSec: 0.12, peak: vary(r, 0.05 * B.refusedBuzz, VARIANCE), attack: 0.012, hold: 0.05, tau: 0.025, lowpass });
+    this.toneHit(at, { type: 'sawtooth', freq: hum * WRONG_BUZZ_DETUNE, freqEnd: hum * WRONG_BUZZ_DETUNE * WRONG_BUZZ_SAG, glideSec: 0.12, peak: vary(r, 0.022 * B.refusedBuzz, VARIANCE), attack: 0.016, hold: 0.045, tau: 0.025, lowpass });
   }
 
   /**

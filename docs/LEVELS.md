@@ -18,13 +18,13 @@ de `LEVELS` no entra en subcarpetas, así que nunca llegan a `LEVELS`, a los tie
 «Continuar». El registro los carga aparte (`SPECIAL_LEVEL_SOURCES`, `SPECIAL_LEVELS`, `getSpecialLevel(id)`), los valida
 igual y rechaza un id o un número que choque con un nivel del juego (`loadSpecialSources`), para que las herramientas
 puedan nombrar cualquier nivel sin ambigüedad. Hoy solo hay uno: el **Benchmark** (`BENCHMARK_ID = 'benchmark'`, número
-100), que se juega desde el Modo prueba y reúne todo el juego de estanterías almacenables (`docs/RACKS.md`) y del
-muelle de carga (`docs/DOCKS.md`).
+100), que se juega desde el Modo prueba y reúne todo el juego de estanterías almacenables (`docs/RACKS.md`), del
+muelle de carga (`docs/DOCKS.md`) y de la cinta transportadora (`docs/CONVEYOR.md`).
 
 - Parser y renderer: `src/data/asciiLevel.ts` (texto → `validateLevel` → `LevelData`, y `LevelData` → texto canónico).
-  Las estanterías almacenables y los camiones van juntos en `LevelData.storage` (docs/STORAGE.md: estanterías primero,
-  luego camiones, cada grupo en el orden de la leyenda); un `*.json` lo trae en `storage` o, como antes, en `racks` /
-  `trucks`.
+  Las estanterías almacenables, los camiones y las puntas de las cintas van juntos en `LevelData.storage`
+  (docs/STORAGE.md: estanterías, camiones, entradas y salidas de cinta, cada grupo en el orden de la leyenda); un
+  `*.json` lo trae en `storage` o, como antes, en `racks` / `trucks` (sin cintas). Las cintas, en `LevelData.conveyors`.
 - Modelo de rejilla y búsquedas: `src/data/levels/solver.ts` (el mismo para tests, piloto automático y métricas).
 - Métricas: `src/data/levels/metrics.ts` · Informe: `src/data/levels/report.ts` · Objetivos: `src/data/difficulty.ts`.
 
@@ -91,6 +91,7 @@ Cualquier otro carácter imprimible (letras, números, signos; nunca `=` ni `:`)
 descripción = elemento { "+" elemento }     (como mucho una zona y una caja o pila por carácter)
             | almacén                       (una estantería almacenable va sola)
             | camión                        (un camión de muelle va solo)
+            | cinta                         (cada pieza de una cinta va sola)
 elemento    = caja | pila | zona | estantería | planta
 caja        = "caja" color [símbolo] ["tipo" tipo] [id]
 pila        = "pila" color [símbolo] [id] { "," color [símbolo] [id] }      (de abajo arriba)
@@ -103,6 +104,11 @@ hueco       = ("libre" | color [símbolo] | símbolo) [ "+" caja ]
 camión      = ("camión" ["muelle"] | "muelle") ("norte" | "oeste") [id] ":" niveles { "|" niveles }   (1 a 3 columnas)
 niveles     = nivel { "/" nivel }                                         (de abajo arriba, 1 o 2 niveles)
 nivel       = ("libre" | color [símbolo] | símbolo) [ "+" caja ]          («libre», solo encima de las pistas)
+cinta       = "cinta" ["suelo" | "rampa" | "techo"]                       (una casilla de cinta; hoy solo la de suelo)
+            | "cinta entrada" [id]                                        (su entrada A: «libre»)
+            | "cinta final" [id] ":" ("libre" | color [símbolo] | símbolo) (su salida final B)
+            | "cinta salida" [id] ":" (color [símbolo] | símbolo)         (una salida lateral, pegada a un lado de la cinta)
+            | "cinta botón" [id]                                          (su botón, junto a A; el id, con varias cintas)
 planta      = "planta" ["variante"] [número]
 id          = "(" texto sin espacios ")"
 ```
@@ -132,6 +138,9 @@ id          = "(" texto sin espacios ")"
 | `T = camión muelle oeste: coral ◆ + caja menta ▲ / ■` | **camión** aparcado fuera de una puerta del muro oeste (el carácter marca la casilla de la puerta, en la columna 0), 1 columna: abajo «coral ◆» con una menta ▲ cargada al empezar, encima «■» |
 | `T = camión muelle norte: azul \| coral ◆ / libre` | camión de 2 columnas; con `limit: 2` cada columna llega sola a 2 niveles (`min(2, limit)`), así que las dos llevan un «libre» arriba, escrito o no (el formateador no escribe los «libre» de arriba sin caja) |
 | `R = estantería frente oeste: azul ● / libre \| menta` | 2 columnas (el carácter en 2 casillas de una columna del mapa), separadas por `\|` |
+| `A = cinta entrada` · `~ = cinta` · `B = cinta final: coral ✚` | una **cinta transportadora**: en el mapa, `A~~B` en línea recta (de A a B; una fila o una columna); lo que se deja en A viaja solo hasta B, que pide «coral ✚» |
+| `E = cinta salida: azul` | una **salida lateral** de la cinta, en una casilla pegada a un lado de una casilla `~`: la caja sale por la primera libre cuya pista encaja, en orden de cinta, y si no hay ninguna sigue hasta B; con el id de su cinta (`cinta salida (c2): azul`) si toca dos |
+| `o = cinta botón` | el **botón** de la cinta, una almohadilla en el suelo en una casilla junto a A (`oA~~B`): la carretilla se sube a ella, Espacio lo pulsa y devuelve a A la última caja mal puesta (0 movimientos); con varias cintas, `o = cinta botón (c2)` |
 
 Estanterías almacenables y camiones son dos aspectos del mismo almacenaje (docs/STORAGE.md: sus reglas comunes, entre
 ellas la horquilla con F / V y los niveles «libre»). Cada zona y cada nivel con pista de una unidad es un **objetivo**:
@@ -165,6 +174,24 @@ barandilla y tiene que ser un **obstáculo fijo**: una planta `p` (o una estante
 almacenable que no dé a la puerta). Si la tirada llega a un rincón del almacén, ese lado no tiene casilla lateral. Dos
 puertas pegadas no valen: entre ellas va al menos una casilla con un obstáculo. Así al camión solo se llega de frente,
 desde la fila (o columna) de detrás de la puerta. Ejemplo: `0 .pTTp...` (la puerta en 2–3, plantas en 1 y 4).
+
+Las **cintas transportadoras** (`docs/CONVEYOR.md`, gramática completa allí; hoy la cinta recta del suelo, una mesa a
+la altura del nivel 1 de una estantería: la altura no se escribe) son una tirada recta: su entrada (`cinta entrada`),
+al menos una casilla de cinta (`cinta`, `~` en la forma canónica) y su salida final (`cinta final: pista`), seguidas en
+una fila o una columna. La entrada es «libre» y se carga de frente desde el lado contrario a la cinta, como el hueco
+de nivel 1 de una estantería (con F); la carretilla nunca trabaja en la salida final, el último tramo de la mesa: una
+caja dejada en la entrada viaja sola hasta ella (si está libre; si no, se queda en la entrada). La salida final con
+pista es un objetivo más del reparto único. Puede llevar **salidas laterales** (`cinta salida: pista`; nunca «libre»),
+cada una pegada a un lado de una casilla de cinta y como mucho una por casilla, también objetivos: la caja sale por la
+primera libre cuya pista **encaja** (aunque no sea la suya) y, si no hay ninguna, sigue hasta la final. Cinta, entrada y salidas son obstáculos, y la cinta empieza vacía. Ids:
+cintas `c1, c2…` (o `(id)` en una de sus puntas), entradas `e1…`, salidas `s1…`. Su **botón** (`cinta botón`, como
+mucho uno por cinta; con varias cintas lleva el id de la suya) va en una casilla propia junto a la entrada: es una
+almohadilla en el suelo (no un obstáculo: la carretilla pasa por encima) en la que nunca hay una caja (ni caja, ni
+zona, ni la carretilla empiezan en ella), nunca en la casilla desde la que se carga una unidad (la de delante de una
+estantería o de una entrada de cinta, la puerta de un camión), y necesita al menos un lado de suelo libre desde el que
+subir a ella. Con la carretilla encima, Espacio lo pulsa: con la cinta parada y la entrada vacía, devuelve a la
+entrada la última caja que llegó a una de sus salidas sin quedar fija (0 movimientos). Sin botón, una caja equivocada en la
+salida ya no vuelve.
 
 ## Reglas que conviene saber
 
@@ -231,6 +258,7 @@ frente (o de su puerta) y una caja sacada de ellas sale marcha atrás.
 | `callejones` | Estados a los que la carretilla puede llegar desde los que ya no se puede terminar (ver abajo). Se buscan alrededor de un plan mínimo; «0 (60)» = ninguno en los 60 estados explorados; exacto solo si la búsqueda recorre todos los estados alcanzables. |
 | `huecos` | Huecos de estantería almacenable (en el informe: total, con pista y libres). |
 | `camion` | Niveles de camión, con pista y «libre» (alias `camiones`; en el informe: con pista y libres, columnas, camiones y cuántos empiezan cargados; `docs/DOCKS.md`). |
+| `cinta` | Cintas transportadoras (alias `cintas`; en el informe: sus casillas por pieza, sus salidas finales con pista, sus salidas laterales y sus botones; columna «cinta» = cintas / casillas; `docs/CONVEYOR.md`). Dejar en la entrada es un movimiento que pone la caja en la salida que le toca (la primera lateral libre que encaja o la final); el viaje no cuenta. Sin botón solo se manda su caja destinada; con botón, cualquiera (una equivocada aparca allí), y sacarla de la salida es pulsar el botón (0, subido a su almohadilla) y cogerla de la entrada: un movimiento con lo que siga. La almohadilla del botón es suelo para «estrechas» y «libre», pero nunca un sitio para una caja ni para coger o dejar desde ella. |
 | `cajas`, `zonas` | Cuántas hay. |
 
 Coste: `npm run levels` mide los 3 niveles y el Benchmark, todos exactos, en unos segundos (sobre todo la búsqueda de
@@ -254,7 +282,7 @@ archivo vive en `src/data` y no junto a los niveles porque todo `*.json` de `src
   juego real es algo más permisivo, así que terminar en menos es posible y también cuenta como «mínimo»). Si el
   presupuesto se agota, `"exact": false` y `moves` es solo una cota inferior demostrada: el HUD y la tarjeta la
   enseñan como "mín. ≥ 10", u omiten el mínimo si `moves.showLowerBound` es `false` en `gameConfig.json`. Para
-  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 14).
+  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 15).
 - **Comprobarlo:** `npm run levels -- --minimos --check` solo dice si el archivo está al día (código de salida 1 si
   no); `npm test` lo recalcula (`src/data/levels/minimums.test.ts`) y falla con «run `npm run levels -- --minimos`»
   cuando un nivel (o el solver) cambió y el archivo se quedó atrás. No se edita a mano.
@@ -274,7 +302,9 @@ tener uno, y los tests lo comprueban (`levels.test.ts`, «no dead ends»).
   posturas al revés: avanzar ↔ retroceder, girar ↔ girar al otro lado, con la misma diagonal libre; meter en un hueco ↔
   sacar marcha atrás), así que desde cualquier estado alcanzable se puede volver al principio y de ahí terminar. La
   búsqueda lo confirma en cada nivel y avisaría si una regla nueva (una puerta de un solo sentido, una caja que no se
-  puede volver a coger) lo rompiera.
+  puede volver a coger) lo rompiera. Las salidas de una cinta son una de esas: una caja equivocada allí no vuelve
+  sin el botón (por eso, sin botón, el modelo no la manda); con botón vuelve a la entrada, y el movimiento se deshace
+  (docs/CONVEYOR.md H2).
 - **Sin marcha atrás sí los hay**: con `reverse: false`, el antiguo nivel 14 tiene uno (dos cajas empujadas al rincón
   entre la estantería y la planta solo salen marcha atrás; sigue como disposición en `metrics.test.ts`). No es un callejón para el jugador, que tiene S, pero explica por qué
   el modelo incluye la marcha atrás.
@@ -292,8 +322,8 @@ Métricas de la tabla, comparaciones `>= <= = > <` (también `≥ ≤`), número
 (`levels.test.ts`) miden cada nivel que declara objetivos y fallan si alguno no está **demostrado**: una cota «≥ n»
 demuestra `>=`/`>` pero no `<=`, `<` ni `=` (sube `--estados` o simplifica el nivel). Solo buscan movimientos si algún
 objetivo habla de `movimientos` o `extra`, y paran en cuanto cada objetivo queda demostrado o descartado. Una métrica
-que no aplica (`repartos` sin símbolos, estanterías ni camiones) nunca se cumple (`huecos` y `camion` valen 0 sin
-estanterías o sin camiones). `callejones` también se puede pedir
+que no aplica (`repartos` sin símbolos, estanterías ni camiones) nunca se cumple (`huecos`, `camion` y `cinta` valen 0
+sin estanterías, camiones o cintas). `callejones` también se puede pedir
 (`callejones=0`), pero en un nivel grande la búsqueda no llega a todos los estados, así que solo demuestra `>=`: el
 «ninguno» de todos los niveles lo garantiza el test de arriba.
 
