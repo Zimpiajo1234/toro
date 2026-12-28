@@ -1,10 +1,11 @@
 # Cinta transportadora (aspectos `beltIn` y `beltOut`)
 
-**Estado: H1, H1b, H1c, H2, H2b y H2c hechos (2026-10-01); H3, pendiente.**
+**Estado: H1, H1b, H1c, H2, H2b y H2c hechos (2026-10-01; H2c, confirmado por el usuario el 2026-12-28); H3 hecho
+(2026-12-28), a falta de que el usuario lo pruebe.**
 
 Una cinta lleva sola una caja desde su **entrada A**, donde la deja la carretilla, hasta su **salida final B**, que la
-carretilla no alcanza. Encaja en el almacenaje común (docs/STORAGE.md): A y B son unidades de almacenaje de un hueco, y
-B es un objetivo más (reparto único, caja fija, zumbido, pistas P, «Quedan N», pegatina). Lo nuevo es el transporte. Se
+carretilla no alcanza, o hasta una **salida lateral** antes. Encaja en el almacenaje común (docs/STORAGE.md): A, B y las
+laterales son unidades de almacenaje de un hueco, y las salidas son objetivos más (reparto único, caja fija, zumbido, pistas P, «Quedan N», pegatina). Lo nuevo es el transporte. Se
 construye por hitos pequeños; hoy están hechos **H1**, la cinta recta del suelo de A a B, **H1b**, sus ajustes tras
 probarla (la cinta es una **mesa a la altura del nivel 1** de una estantería, A se carga con F como ese hueco y B es el
 último tramo de la mesa, con la pista pintada encima), **H1c**, los de después: la mesa sobre una **base cerrada**
@@ -14,8 +15,10 @@ de A, F / V no hacen nada), **H2**, el **botón**, que **devuelve a A la última
 (0 movimientos), **H2b**, el botón en el suelo: una **almohadilla** junto a A, del color y el estilo de la de A, con
 una **flecha de vuelta** pintada encima, a la que la carretilla **se sube** para pulsar Espacio, y **H2c**, la
 almohadilla **justo al lado de la máquina** (se pulsa con cualquier rumbo, también de cara a A) y una pulsación que la
-**ilumina mucho más**, con un halo de luz en el suelo alrededor, encendida mientras la caja vuelve. Solo el Benchmark
-(y dos niveles de prueba) lleva una cinta; los niveles 1–3 no cambian.
+**ilumina mucho más**, con un halo de luz en el suelo alrededor, encendida mientras la caja vuelve, y **H3**, los
+**desvíos**: salidas laterales con pista, bandejas de la misma mesa pegadas a un lado de la cinta, por las que la caja
+sale sola (la **primera libre cuya pista encaja**; si no hay ninguna, sigue hasta B). Solo el Benchmark (y tres niveles
+de prueba) lleva una cinta; los niveles 1–3 no cambian.
 
 ## Decisiones
 
@@ -295,6 +298,44 @@ Decisiones de H2c (2026-10-01, al construirlo; para revisar):
 - **AX. Los niveles de prueba** no cambian: `cinta-boton.level` (su almohadilla se sube solo desde (4,3), de cara al
   norte; su plan de 3 movimientos sigue usando el botón a 60 y 20 fps) ni `cinta.level`, sin botón.
 
+El usuario confirmó H2c el 2026-12-28 y dio paso a H3 con las reglas de A–D: una caja sale por la primera salida libre
+cuya pista **encaja** (no hace falta que sea la suya: una pista parcial atrapa una caja equivocada, que zumba y se queda
+allí hasta que el botón la devuelve); si no hay ninguna, sigue hasta B; las salidas laterales, fuera del alcance de la
+carretilla, como B; el botón devuelve la última mal puesta que llegó a cualquiera de ellas.
+
+Decisiones de H3 (2026-12-28, al construirlo; para revisar):
+- **AY. El mismo aspecto, `beltOut`**: una salida lateral es una unidad 1×1 como B (mismo acceso `belt`, mismas letras y
+  ids, misma luz, mismos sonidos); lo que la distingue es dónde está, y eso lo dice su cinta (`LevelConveyor.exits`, en
+  orden de cinta, cada una con su casilla). Una fila nueva en `STORAGE_SKINS` habría repetido todo para cambiar solo eso.
+  Una cinta sin laterales no lleva el campo: sus datos, su viaje y su modelo son los de antes.
+- **AZ. Una regla de ruta para todos** (`core/conveyors.beltRoute`): la primera lateral libre cuya pista encaja, en orden
+  de cinta; si no, B, que admite cualquier caja; si también está llena, ninguna. La usan el juego, el solver y el piloto.
+  Se decide **al dejar la caja en A**, con las salidas llenas en ese momento (con una caja a la vez no pueden cambiar
+  durante el viaje). «B llena» (regla 6) pasa a ser «**sin ruta**»: con B llena, una caja que encaja en una lateral libre
+  sigue viajando.
+- **BA. Siempre con pista, y una por casilla de cinta**: una lateral «libre» se quedaría con todas las cajas; dos, una
+  enfrente de la otra, no tendrían orden (ni se leería cuál va antes). Las dos cosas son errores. Pegada al lado de una
+  casilla de **cinta**, no de A ni de B.
+- **BB. El giro**: la caja sale por un cuarto de vuelta redondo (`CONVEYOR.turnRadius`, 0,25), al mismo paso y sin girar
+  sobre sí misma, y para suave en el centro de la bandeja. El radio es el mayor (redondeado) con el que las esquinas de
+  la caja libran los cantos de la banda (abiertos la casilla entera), las barandillas de A y el rodapié
+  (`conveyorExitsFixture.test.ts` barre el giro). La vuelta con el botón es la misma ruta en espejo, desde la salida en la
+  que está la caja.
+- **BC. Las rayas durante el giro**: la superficie avanza solo **lo que la caja avanza a lo largo de la cinta**; al
+  girar, las rayas frenan suave con ella y se paran justo cuando la caja ya va de lado, como si la dejaran en la bandeja.
+  Seguir corriendo bajo una caja que se va de lado se leería como que patina. En la ruta a B, como siempre.
+- **BD. La bandeja**: un tramo de la **misma mesa** (el mismo tablero y la misma base negra, en la misma malla), la pista
+  pintada plana y el mismo rodapié del color de la cinta en sus tres bordes de fuera. Hacia la cinta está abierta: el
+  canto de la banda se corta a lo largo de esa casilla y la cubierta llega hasta la goma. Sin patas, flechas ni nada más.
+- **BE. El orden de llegada, en el solver**: solo puede volver la última, así que el orden entra en el estado, pero solo
+  en las cintas con laterales y botón y solo cuando hay **dos o más** cajas que podrían volver (con una no dice nada). Una
+  caja que vuelve y se deja otra vez en A iría a la misma salida: no es una jugada.
+- **BF. Sin botón** sigue la idea de I: el modelo solo manda por la cinta una caja que acabe en su salida destinada.
+- **BG. El Benchmark**: la **zona coral** de (9,2) pasa a ser la **salida lateral «coral»** de (9,1) (decisión de
+  diseño del nivel: el conjunto de pistas es el mismo, así que el reparto sigue siendo único). La trampa: el coral ✚,
+  cuyo sitio es B, también encaja en «coral»; si va antes que el coral ◆, se desvía allí.
+- **BH. El «clac»** del desvío suena al empezar el giro (`beltDiverted`), solo a la ida; la vuelta no lo repite.
+
 ## Las tres piezas
 
 Una cinta es una lista ordenada de casillas, cada una con su **pieza** y su **altura** (`ConveyorCell.piece` /
@@ -333,13 +374,14 @@ Una cinta es una lista ordenada de casillas, cada una con su **pieza** y su **al
   A desde una almohadilla pegada a ella, se pulsa); mientras vuelve una caja nada entra en ese hueco y las púas metidas
   en la base no suben; la pulsación aceptada ilumina la almohadilla con fuerza, con un halo de luz en el suelo, encendida
   durante la vuelta y apagándose suave al llegar la caja; el piloto pulsa con cualquier rumbo.
-- **H3 · Desvíos** (pendiente, lo siguiente): salidas laterales con pista, la primera que encaje según avanza la caja,
-  B como final; caja que se queda en A si no hay sitio; el botón devuelve la última que llegó a cualquiera de ellas (la
-  lista LIFO de AA ya está; el solver tendrá que guardar el orden de llegada); en el Benchmark, 1 o 2 desvíos y una
-  trampa de pista parcial. Con el OK del usuario, el PR de la cinta del suelo.
+- **H3 · Desvíos — hecho (2026-12-28).** Decisiones AY–BH: `E = cinta salida: pista` en la gramática, una bandeja de la
+  misma mesa al lado de una casilla de cinta; la caja sale por la primera libre cuya pista encaja, B como final, y se queda
+  en A si no hay ruta; el botón devuelve la última mal puesta de cualquiera de ellas; el solver guarda el orden de llegada
+  cuando importa; en el Benchmark, una lateral «coral» con su trampa, y un nivel de prueba nuevo,
+  `pruebas/cinta-salidas.level`, con dos. Con el OK del usuario, el PR de la cinta del suelo.
 - **Después**: el sistema de techo (rampa + cinta de techo).
 
-## Reglas (H1, H1b, H1c, H2, H2b, H2c)
+## Reglas (H1, H1b, H1c, H2, H2b, H2c, H3)
 
 1. **Cinta** = una tirada recta (una fila o una columna): A, **al menos una** casilla de cinta y B, seguidas y en línea.
    A y B son unidades 1×1 (aspectos `beltIn` y `beltOut`) que **miran al lado contrario a la cinta**. Toda ella es una
@@ -355,17 +397,17 @@ Una cinta es una lista ordenada de casillas, cada una con su **pieza** y su **al
 3. **B, la salida final**: el último tramo de la mesa, a la misma altura; su pista (color, símbolo, los dos o «libre»)
    como un hueco; con pista es un objetivo del reparto único. La carretilla nunca trabaja en B (acceso `belt`, decisión
    H).
-4. **El viaje**: dejar una caja en A con B libre la pone en camino: se asienta en A `settleSec` (su planeo de dejar
+4. **El viaje**: dejar una caja en A con una salida para ella (regla 10) la pone en camino: se asienta en A `settleSec` (su planeo de dejar
    aterriza antes), la cinta arranca suave, la lleva a `speed`, nivelada sobre la mesa, y la para suave en el centro de
-   B (`rampSec` en cada extremo). **Una caja a la vez**: mientras se asienta o viaja, el hueco de A queda **sellado** (no
+   su salida (`rampSec` en cada extremo). **Una caja a la vez**: mientras se asienta o viaja, el hueco de A queda **sellado** (no
    se coge, no se deja otra).
-5. **Llegada**: su caja destinada cumple B (brilla, campana) y queda **fija**; cualquier otra **zumba** y se queda en
-   B hasta que se pulsa el botón (regla 9; una cinta sin botón no la devuelve nunca).
-6. **B llena**: una caja dejada en A **se queda en A**, con el zumbido suave (`beltBlocked`), y se puede volver a coger
+5. **Llegada** (igual en B y en una lateral): su caja destinada cumple la salida (brilla, campana) y queda **fija**;
+   cualquier otra **zumba** y se queda allí hasta que se pulsa el botón (regla 9; una cinta sin botón no la devuelve nunca).
+6. **Sin ruta** (B llena y ninguna lateral libre que encaje): una caja dejada en A **se queda en A**, con el zumbido suave (`beltBlocked`), y se puede volver a coger
    (con la horquilla en el nivel 1).
 7. **Contadores**: dejar en A cuenta **1 movimiento**; el viaje, **0**; pulsar el botón y la vuelta, **0**. Una caja en A
-   o viajando sigue contando en «Quedan N» hasta que cumple B; una vuelta no cambia «Quedan N» y nunca completa el nivel.
-8. **Obstáculos**: las casillas de cinta, A y B (la mesa entera), para el cuerpo y para la carga; para las púas vacías,
+   o viajando sigue contando en «Quedan N» hasta que cumple su salida; una vuelta no cambia «Quedan N» y nunca completa el nivel.
+8. **Obstáculos**: las casillas de cinta, A, B y las laterales (la mesa entera), para el cuerpo y para la carga; para las púas vacías,
    la cara de carga de A por debajo de su nivel base y sus barandillas por encima (decisión U: por los lados, como una
    pared, no las paran), y su cara también por encima mientras el botón le devuelve una caja (H2c); nada empieza ni se
    deja encima de una casilla de cinta, y una cinta empieza vacía. El botón no es un obstáculo (H2b): es suelo, pero
@@ -374,16 +416,22 @@ Una cinta es una lista ordenada de casillas, cada una con su **pieza** y su **al
    del color y el estilo de la de A, con una flecha de vuelta. Con la carretilla **encima** (el centro de su cuerpo
    dentro, cualquier rumbo, vacía o cargada), **Espacio** lo pulsa, y solo eso: con la cinta parada, A vacía, nada de la
    carretilla en el hueco de A (las púas o la carga en su celda sobre el tablero; metidas en su base por un lado, por
-   debajo, no cuentan) y alguna caja que devolver, la cinta corre **al revés** y la **última caja que llegó** a su salida
-   sin quedar fija vuelve al hueco de A (sellado mientras viaja, también para las púas; luego, una caja más en A). La
+   debajo, no cuentan) y alguna caja que devolver, la cinta corre **al revés** y la **última caja que llegó** a una de sus
+   salidas sin quedar fija, desde la salida en la que esté, vuelve al hueco de A (sellado mientras viaja, también para las púas; luego, una caja más en A). La
    almohadilla se ilumina con fuerza, con su halo en el suelo, mientras la caja vuelve. Si no, un «no» suave y nada se
    mueve. Nunca va en la casilla desde la que se carga una unidad.
+10. **Salidas laterales** (H3): bandejas de la misma mesa pegadas a un lado de una casilla de cinta (como mucho una por
+    casilla), siempre con pista y fuera del alcance de la carretilla. Al dejar una caja en A se decide su ruta con las
+    salidas llenas en ese momento: la **primera lateral libre, en orden de cinta, cuya pista encaja** (encajar, no ser la
+    suya); si no hay ninguna, B; si B está llena, se queda en A (regla 6). Un objetivo más del reparto único: cumplir la
+    última también termina el nivel, al llegar la caja.
 
 ## En el archivo `.level`
 
 Cada pieza de una cinta es una entrada de la leyenda. En el mapa: las casillas de cinta (`~` en la forma canónica) en
 línea recta, la letra de la entrada pegada a un extremo y la de la salida final pegada al otro, en línea; su botón, en
-una casilla propia de suelo (junto a A, nunca en la de delante de A). La altura no se escribe: una cinta de suelo es una
+una casilla propia de suelo (junto a A, nunca en la de delante de A); cada salida lateral (H3), en una casilla pegada a
+un lado de una casilla de cinta. La altura no se escribe: una cinta de suelo es una
 mesa a nivel 1 (decisión K).
 
 ```
@@ -391,9 +439,10 @@ cinta    = "cinta" [pieza]                    (una casilla de cinta; sin pieza, 
 pieza    = "suelo" | "rampa" | "techo"        (hoy solo se construye la de suelo)
 entrada  = "cinta entrada" [id]               (A: «libre», no lleva nada más)
 final    = "cinta final" [id] ":" pista       (B: una sola pista)
+salida   = "cinta salida" [id] ":" pista      (una salida lateral, H3: una sola pista, nunca «libre»)
 botón    = "cinta botón" [id]                 (su botón, H2: el id de su cinta, si el nivel tiene varias)
 pista    = "libre" | color [símbolo] | símbolo
-id       = "(" texto ")"                      (el id de la cinta, en una de sus dos puntas o en su botón)
+id       = "(" texto ")"                      (el id de la cinta, en una de sus dos puntas, su botón o una lateral)
 ```
 
 - La cabeza es `cinta` (también `belt` / `conveyor`). Cada grupo conectado de un carácter de cinta es una cinta: recto,
@@ -406,11 +455,14 @@ id       = "(" texto ")"                      (el id de la cinta, en una de sus 
   caja` no va en ninguna de sus puntas.
 - El botón (`cinta botón`, también `button`): una casilla, como mucho uno por cinta; con varias cintas lleva el id de la
   suya (`o = cinta botón (c2)`), con una sobra.
-- Forma canónica: `~` en toda casilla de suelo, una letra por punta (entradas `A D F J`, salidas `B E G K`), sus
+- Forma canónica: `~` en toda casilla de suelo, una letra por punta (entradas `A D F J`, salidas, finales y laterales, `B E G K`), sus
   entradas después de las de estanterías y camiones y `~ = cinta` tras ellas, y luego los botones (`o`, `O`…: `o = cinta
   botón`, con su id solo si hay varias cintas); el id de la cinta solo en la entrada y solo si no es el generado. Un nivel
   sin cintas no usa `~`.
-- Salidas laterales (`cinta salida`): «llegan en el siguiente hito».
+- Salidas laterales (`cinta salida: pista`, también `desvío` / `exit`; H3): `E = cinta salida: azul`, una casilla que toca
+  el **lado** de una casilla de cinta de su cinta (la que toca sale del mapa; el orden, el de la cinta desde A). Lleva el
+  id de su cinta (`cinta salida (c2): azul`) solo si toca dos. Sus ids y letras, los de las salidas (`s1, s2…`, `B E G
+  K`), en el orden de la leyenda.
 
 Ejemplo (canónico; lo comprueba `asciiLevel.conveyor.test.ts`):
 
@@ -450,14 +502,20 @@ el lado contrario a su cinta…»); la cuenta de cajas con las salidas («… y 
 reparto, en la salida final; un botón sin ningún lado libre, en su casilla («el botón de la cinta es una almohadilla
 del suelo a la que la carretilla se sube desde una casilla de suelo a su lado, y no le queda ninguna libre…»); un botón
 en la casilla desde la que se carga una unidad, en su casilla («el botón de la cinta no va en la casilla desde la que
-se carga una unidad…»).
+se carga una unidad…»). De las salidas laterales (H3): sin dos puntos o sin pista («una salida lateral lleva siempre su
+pista…»), «libre» («una salida lateral no puede ser «libre»: se quedaría con todas las cajas…»), con más de una pista o
+con caja; «esta salida lateral de cinta («E») no toca el lado de ninguna cinta…» (tampoco vale el lado de A o de B); «…
+toca 2 cintas («c1» y «c2»): di de cuál es con su id…»; un id que ninguna cinta lleva o el de una que no toca; y una
+segunda en la misma casilla («la casilla x,z de la cinta ya tiene una salida lateral enfrente…»).
 
 ## Datos y validación
 
 ```ts
 // core/types.ts
 interface LevelConveyor { id: string; input: string; output: string; cells: ConveyorCell[];   // LevelData.conveyors?
+                          exits?: ConveyorExit[];   // H3: sus salidas laterales, en orden de cinta (sin ninguna, falta)
                           button?: CellPos }   // H2: la casilla de su botón (H2b: una almohadilla en el suelo)
+interface ConveyorExit { unit: string; cell: number }   // la unidad beltOut y el índice de su casilla en `cells`
 interface ConveyorCell { x: number; z: number; piece: ConveyorPiece; height: number }          // de la entrada a la final
 // El botón: core/conveyors hasBeltButtons (algún botón en el nivel), buttonEntriesOf (sus lados libres, para subir a él).
 type ConveyorPiece = 'suelo' | 'rampa' | 'techo';                                                  // CONVEYOR_PIECES
@@ -465,8 +523,10 @@ type ConveyorPiece = 'suelo' | 'rampa' | 'techo';                               
 // Sus puntas, en LevelData.storage (después de estanterías y camiones), a la altura de la casilla que tocan:
 //   { id: 'e1', skin: 'beltIn',  x, z, w: 1, access: { kind: 'front', facing }, columns: [[null]],   baseLevel: 1 }
 //   { id: 's1', skin: 'beltOut', x, z, w: 1, access: { kind: 'belt',  facing }, columns: [[pista]],  baseLevel: 1 }
-// facing = el lado contrario a la cinta (en las dos). Su hueco: `e1:0:1` / `s1:0:1`, nivel 1. core/conveyors.ts:
-// conveyorsOf, hasConveyors, beltUnitsOf, beltEndLevels (el nivel de cada punta), beltPathOf, conveyorOfUnit.
+// facing = el lado contrario a la cinta en A; en una salida, el lado por el que le llega la caja: en B, hacia la
+// última casilla; en una lateral, hacia su casilla. Su hueco: `e1:0:1` / `s1:0:1`, nivel 1. core/conveyors.ts:
+// conveyorsOf, hasConveyors, beltUnitsOf, beltEndLevels (el nivel de cada una), beltPathOf (el camino a una salida),
+// conveyorOfUnit, y de H3 sideExitsOf, isSideExit, beltExitIdsOf / beltExitRulesOf y beltRoute (la regla de ruta).
 ```
 
 `validateLevel` (mensajes en inglés **exactos**; `validateLevel.conveyor.test.ts`): `conveyors[i]` con `id` (por defecto
@@ -496,7 +556,13 @@ racks[j] column c is loaded from: the forklift stands there to load it, and stan
 con todos los obstáculos ya puestos, `conveyors[i].button at x,z has no free floor beside it to drive onto it from`. Lo
 que guarda una caja no empieza en él: `box "…" starts on conveyors[i].button at x,z: no box ever rests on a belt button
 (the forklift drives onto it to press it)` y `zone "…" is on conveyors[i].button at x,z: …`; ni la carretilla:
-`forklift starts on conveyors[i].button at x,z: it starts beside the button`. Los mensajes de altura y de nivel base
+`forklift starts on conveyors[i].button at x,z: it starts beside the button`. Las salidas laterales (H3): `exits[j]` es
+el id de una unidad o `{ unit, cell }`; validateLevel calcula la casilla y las pone en orden de cinta:
+`conveyors[i].exits[j] "s2" touches no side of its belt: a side exit stands right beside one of its belt cells`,
+`conveyors[i].exits[j].cell must be 0: "s2" stands beside that belt cell`, `conveyors[i] has two side exits at its belt
+cell x,z ("s2" and "s3"): one per belt cell, or their order would be undefined`, `beltExits[k] must face west: a side exit
+takes its box from the belt cell beside it` y `beltExits[k] needs a cue: a «libre» side exit would take every box`. Los
+mensajes de altura y de nivel base
 solo pueden venir de un nivel JSON (un `.level` no los escribe).
 
 ## Lógica (`src/logic/conveyor.ts`, `GameState`)
@@ -565,6 +631,14 @@ solo pueden venir de un nivel JSON (un `.level` no los escribe).
   una caja más en A, que se coge con la horquilla en el nivel 1; abierto otra vez a las púas) y `beltReturned`
   (`conveyorId`, `boxId`, `slotId`, `skin: 'beltIn'`, `level`). Ni movimiento, ni objetivo, ni `levelComplete`. No
   vuelve a salir sola: la cinta solo arranca al dejar una caja en A.
+- **La ruta** (H3): `dropInStorage` pregunta `ConveyorSystem.routeFor` (la regla `beltRoute`, con los huecos llenos de
+  ahora); −1 es `beltBlocked`. Cada salida tiene su ruta precalculada al cargar el nivel (camino, largo, pico, crucero,
+  `runSec` y, en una lateral, su giro) y el viaje es la misma función cerrada del tiempo sobre ella: la distancia
+  recorrida cae en la recta, en el cuarto de círculo o en el tramo final. `ConveyorState.exitSlotId` dice a qué salida va
+  (o de cuál vuelve) la caja mientras la cinta trabaja. Al empezar el giro, a la ida, `beltDiverted` (`conveyorId`,
+  `boxId`, `slotId`), una vez aunque un frame lo salte entero. `travel` avanza lo que la caja avanza a lo largo de la
+  cinta (decisión BC). `deliver` y `returned` trabajan con la salida de la ruta; la lista del botón guarda salida y caja.
+  `GameState.conveyorExits.test.ts` lo prueba a 60 y 20 fps.
 - Determinista: la llegada difiere menos de un frame entre 60, 20 y 7 fps (`GameState.conveyor.test.ts`, que también
   prueba la cara de la mesa a nivel 0, F y V en A y coger de vuelta a nivel 1, a 60 y 20 fps; desde H1c, también las
   púas vacías contra la cara a nivel 0 y subiendo, F / V quietas con las púas o la carga dentro, el rumbo fijo, la carga
@@ -597,22 +671,31 @@ solo pueden venir de un nivel JSON (un `.level` no los escribe).
   no cambian (una caja equivocada en B cuenta como cualquier caja fuera de su sitio: un movimiento al menos);
   `levels/conveyor.test.ts` comprueba que siguen admisibles y consistentes en **todos** los estados del modelo del nivel
   de prueba del botón (búsqueda exhaustiva), y consistentes en el Benchmark con su botón.
-- **Métricas**: `belts = { belts, cells, floor, exits, cued, buttons }`; la métrica publicada **`cinta`** = cintas
-  (alias `cintas`); en el informe «cinta 1 (2 casillas de suelo; 1 salida final con pista; 1 botón)» (el botón solo si
+- **Salidas laterales en el modelo** (H3, decisiones BE y BF): `feeds` (entrada → sus salidas: las laterales en orden de
+  cinta y B la última); `routeOf` da la salida de una caja con lo que hay lleno, y `validDrop` solo admite esa (o A, sin
+  ruta). Tras las posiciones, el estado lleva una entrada por cinta con laterales y botón: el **orden de llegada** de las
+  cajas que podrían volver, vacía mientras hay menos de dos (`writeArrivals`); `canLift` solo deja levantar la última y
+  toda jugada pasa por `movedStacks`, que la mantiene. Las cotas no miran el orden: siguen admisibles (el orden solo quita
+  jugadas) y consistentes. `levels/conveyorExits.test.ts` lo comprueba en **todos** los estados de un nivel pequeño (13 804,
+  580 de ellos con dos o tres cajas por deshacer, en todos los órdenes posibles) contra las distancias exactas.
+- **Métricas**: `belts = { belts, cells, floor, exits, cued, buttons, sides? }` (`exits` y `cued`, las finales; `sides`,
+  las laterales, solo si hay); la métrica publicada **`cinta`** = cintas
+  (alias `cintas`); en el informe «cinta 1 (2 casillas de suelo; 1 salida final con pista; 1 botón)» («1 salida lateral» y el botón, solo si
   hay) y la columna «cinta» = cintas / casillas. Los **callejones** cuentan con el botón: una caja equivocada en B ya no
   es un callejón si su cinta tiene botón (en el Benchmark, 0 con los 60 estados del informe; probado a mano con 600,
   ninguno ni dudoso). La almohadilla (H2b) es suelo para «estrechas» y «libre» (decisión AO).
 - **Informe**: el plan nombra la cinta por sus letras: «caja azul ● (1,3) → cinta A (3,3) → final B (3,0)»; una caja
   que se queda en A, «(aparcar: su final está lleno)»; una que va a B sin ser su caja, «caja azul ● (1,5) → cinta A
   (3,2) → final B (aparcar: vuelve con el botón) (3,0)»; y la que vuelve, «caja azul ● (3,0), final B, botón o (4,2) de
-  vuelta a A (3,2) → zona 1 (1,0)». La fila «cinta» añade «su botón devuelve a la entrada la última mal puesta (0
+  vuelta a A (3,2) → zona 1 (1,0)»; una lateral, «cinta A (8,2) → salida E (9,1)». La fila «cinta» añade «su botón devuelve a la entrada la última mal puesta (0
   movimientos)».
 - **Piloto** (`integration/autopilot.ts`): una jugada a B se conduce hasta A (`fedBy`); como en toda unidad, se para una
   casilla antes, elige el nivel del hueco con F (`selectLevel(1)`: una pulsación, que cuenta `forkStepsAt.beltIn`) y
   entra; tras dejarla (H1c, en toda unidad con nivel base), sale marcha atrás a la casilla de detrás de su frente, de la
   que venía, y solo allí baja la horquilla con V (otra pulsación: 2 en A); nunca pulsa F / V dentro de A. Mientras la caja
   va de camino, el plan ya la ve en B (`liveStacks`, por `feeds`, solo hacia B: una que vuelve ya está en A), y la
-  siguiente jugada en esa cinta (o el final del nivel) espera a que llegue (`waitForBelts`), como haría un jugador.
+  siguiente jugada en esa cinta (o el final del nivel) espera a que llegue (`waitForBelts`), como haría un jugador. A una
+  lateral, lo mismo: deja en A y la ruta hace el resto; el orden de llegada lo lleva con los eventos.
 - **Piloto y botón** (H2, decisión AE; H2b, decisión AP; H2c, decisión AW): una jugada «desde B» es primero
   `pressButton`: sube a la almohadilla recto desde una casilla libre a su lado, por el camino más corto (desde H2c,
   también de cara a A, sin girar encima: las púas en la base de la mesa no ocupan su hueco), comprueba que `hint.button`
@@ -635,7 +718,7 @@ soporte de baldas, así que la caja va nivelada de la horquilla (en el nivel 1) 
 - **Banda** (`buildBeltBand`): goma gris clara (`belt`) sobre el tablero, de la orilla de A a la de B, entre dos cantos
   finos claros (`edge`) un poco más altos. **Rayas blancas** (`BeltStripes`, `stripe`), cada `BELT.stripe.period`; se
   deslizan con la superficie (`ConveyorState.travel`) y **solo mientras corre**, hacia B o, cuando el botón la hace
-  volver, hacia A; recortadas en las dos orillas. Una geometría por cinta que se mueve en su sitio.
+  volver, hacia A; recortadas en las dos orillas. Con una caja que se desvía (H3) frenan con ella al girar (decisión BC). Una geometría por cinta que se mueve en su sitio.
 - **A** (`buildBeltPad`, `buildBeltIcon`, `buildBeltGuards`): una almohadilla redondeada del **color de identidad** de su
   cinta sobre el tablero, con el **icono de dejar** pintado plano encima (`BELT_ICON`: una flecha gruesa desde la cara de
   carga hacia dentro, a un contorno de caja, en crema `Theme.conveyor.icon`; girado con A, tapado por una caja que
@@ -655,6 +738,11 @@ soporte de baldas, así que la caja va nivelada de la horquilla (en el nivel 1) 
   dos lados, abierto hacia la cinta. Su luz es la de un hueco (`SlotLight`), al momento: la caja ya ha entrado
   deslizándose (`landDelay` 0); latido con las pistas P, destello y efecto de acierto (`burstAt`, a la altura de la
   mesa) como en todo el almacenaje. Una B «libre», cubierta lisa.
+- **Una salida lateral** (H3, decisión BD): la misma unidad que B con `tray`. La mesa (`buildBeltTable`) le suma, por
+  cada `BeltTray` de `beltPlacement`, un tramo del mismo tablero y la misma base, del lado de la cinta al borde de fuera
+  de su casilla; la banda corta su canto a lo largo de esa casilla, solo de ese lado; la cubierta llega hasta la goma
+  (un umbral donde estaba el canto) y el rodapié, hasta el borde de la mesa: la caja que entra libra sus puntas.
+  Pegatina, luz, destello, latido (P) y acierto, los de B.
 - **El botón** (H2b; `buildBeltButtonPad`, `buildBeltButtonIcon`, `BELT_BUTTON`, `BELT_BUTTON_ICON`; lo dibuja la
   unidad de A, en su propia casilla): «un slot en el suelo con un icono de flecha hacia atrás». La almohadilla de A otra
   vez, en el suelo (el mismo cuadrado redondeado, el mismo grosor, la misma goma), en el **color de identidad** de su
@@ -694,7 +782,9 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   parar, con el susurro de la goma; muy por debajo de la música.
 - Llegada a B → `beltLand`, en el momento: un golpe suave, más flojo que dejar; la campana solo con su caja destinada
   (el timbre de su pista); con otra caja, el zumbido suave después.
-- B llena (`beltBlocked`) → el zumbido suave tras el «tup». Coger de A → el `pickup` de siempre (desde su nivel, 1).
+- Desvío a una lateral (`beltDiverted`, H3) → `beltDivert`, al empezar el giro: un «clac» suave de madera
+  (`BELT_DIVERT`: un golpe corto de ruido y un toque grave debajo), más flojo que la llegada, que suena después como en B.
+- Sin ruta (`beltBlocked`) → el zumbido suave tras el «tup». Coger de A → el `pickup` de siempre (desde su nivel, 1).
   Cada paso de F / V en A, el clic de retén de toda unidad (con las púas dentro de A no hay paso, ni clic).
 - **El botón** (H2, `beltButton`): aceptado → `buttonClick`, un clic mecánico suave de la almohadilla que cede bajo la
   carretilla (un golpe corto de ruido en banda y un tono pequeño) y, `BUTTON_CLICK.release` después, vuelve (más agudo y
@@ -739,17 +829,33 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   (aceptado, las púas en la base de A durante toda la vuelta), con cualquier rumbo nunca «forks», el «forks» de verdad
   (las púas sobre el tablero de A), nada entra en A mientras vuelve la caja (con una cinta más larga) y F que no sube las
   púas metidas en la base.
+- **`src/data/levels/pruebas/cinta-salidas.level`** (H3, fuera del juego; `integration/conveyorExitsFixture.test.ts`):
+  8×7, una cinta de dos casillas de A (3,3) a B (3,0) «coral», con una lateral en cada una, una a cada lado: E (4,2) «■» y
+  después G (2,1) «azul»; botón en (4,3). **4 movimientos** en orden, repartos 1, callejones 0. La trampa: el menta ■
+  enviado primero se queda en E, el azul ■ (E llena) se desvía a G, el azul ● (las dos llenas) acaba en B y el coral ▲ ya
+  no tiene ruta. El piloto lo termina a 60 y 20 fps por el camino corto y saliendo de la trampa con tres pulsaciones, la
+  última que llegó primero. El test mira también el dibujo: la bandeja unida a la mesa, el canto abierto solo ahí, el
+  barrido de la caja en el giro sin tocar nada, la cubierta, la pista, el rodapié y las pistas P.
 - **Benchmark** (`especiales/benchmark.level`, docs/RACKS.md): la cinta va de **A (8,2)** a **B (8,0)** por una casilla
   (8,1), pegada al muro norte junto a la estantería de madera; B pide **coral ✚** (exacto), y el coral ✚ (7,7) es su
-  caja: también encaja en la zona coral (trampa). El amarillo ● empieza delante de A (8,3): hay que apartarlo antes de
-  usarla. Se quitó la planta de (10,0): la esquina noreste queda libre para maniobrar (con ella, el informe hallaba
-  callejones). Al este de B queda suelo (9,0): la carretilla puede ponerse al lado, pero nunca la engancha. Ni la mesa
+  caja. Desde H3, una **salida lateral E (9,1), «coral»**, en lugar de la zona coral de (9,2), para el coral ◆: el coral ✚
+  también encaja allí (trampa: si va primero, se desvía a E, zumba y el botón lo devuelve). El amarillo ● empieza delante de A (8,3): hay que
+  apartarlo antes de usarla. Se quitó la planta de (10,0) (con ella, el informe hallaba callejones); desde H3, la bandeja
+  E deja la esquina noreste en un rincón de una casilla de ancho, donde aún cabe aparcar una caja. Al este de B queda suelo (9,0): la carretilla puede ponerse al lado, pero nunca la engancha. Ni la mesa
   (H1b) ni su base cerrada (H1c) pidieron cambiar el mapa: ocupan las mismas casillas. Su **botón**, una almohadilla
   (H2b) en **(7,2)**, justo al lado de A, pegada a su barandilla oeste (H2c, decisión AS; en H2b, en (7,3); en H2, la
   seta en (7,2)): se sube desde (7,3), (6,2) o (7,1), y encima se pulsa con cualquier rumbo, también de cara a A.
   `benchmarkPlayable.test.ts`: con el amarillo ● mandado a B primero (una caja equivocada: el «no»), el piloto se sube a
   la almohadilla (desde (7,3), de cara al norte), pulsa, sale marcha atrás, la recoge de A y termina el nivel en **16**
   movimientos (los 15 y el envío equivocado), a 60 y 20 fps.
+- **Medido** (2026-12-28, H3): movimientos **15** (exacto), obligadas 13, extra 2, bloqueos 5, trampas 13, ambiguas 12,
+  repartos 1, callejones 0 (60; también 0 con 300), huecos 12, camion 4, cinta 1 (1 salida final, 1 lateral, 1 botón);
+  cambian **estrechas 8 → 11** (la bandeja ocupa (9,1) y el rincón del noreste, (9,0), (10,0) y (10,1), queda de una
+  casilla de ancho) y **libre 75 % → 74 %** (una casilla de suelo menos). `dificultad:` no cambia: todo sigue
+  cumpliéndose. El plan lleva el coral ◆ a E y el coral ✚ a B por la cinta, y aparca en (10,8) en vez de en la esquina del
+  noreste. La búsqueda exacta, ≈ 20 ms, como antes; los 60 estados de callejones, ≈ 4 s (≈ 5,5 antes, en la
+  misma máquina y a la vez). El piloto: **15510** frames a 60 fps y **5642** a
+  20, **2540 / 834** marcha atrás, 12 pulsaciones de F / V (7 + 1 + 4: dos cajas por A) y 0 del botón.
 - **Medido** (2026-10-01, H2c): las métricas, las de H2b (movimientos 15 exacto, obligadas 13, extra 2, bloqueos 5,
   trampas 13, ambiguas 12, estrechas 8, libre 75 %, repartos 1, callejones 0 (60), huecos 12, camion 4, cinta 1 con
   1 botón; el mismo plan). El piloto vuelve a los números de H1c: **15229** frames a 60 fps y **5560** a 20 (en H2b,
@@ -773,13 +879,14 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
 | Asentarse en A | `logic/conveyor.ts` `CONVEYOR.settleSec` | 0,5 s | lo que espera la caja antes de arrancar (su planeo aterriza antes) |
 | Velocidad | `CONVEYOR.speed` | 0,9 casillas/s | crucero de la cinta y de la caja |
 | Arranque / parada | `CONVEYOR.rampSec` | 0,6 s | subida y bajada senoidales; un viaje dura largo / speed + rampSec |
+| Giro a una lateral | `CONVEYOR.turnRadius` | 0,25 casillas | el radio del cuarto de vuelta; más de 0,25 y la caja rozaría el canto de la banda (lo dice `conveyorExitsFixture.test.ts`) |
 | Pulsar el botón | `CONVEYOR.pressSec` | 0,3 s | de la pulsación aceptada a que la cinta arranca al revés (la almohadilla se ilumina y se hunde antes) |
 | Encima del botón | `logic/conveyor.ts` `BUTTON_PAD.margin` | 0,15 | cuánto tiene que entrar el centro de la carretilla en la casilla para pulsar (un cuadrado de 0,7) |
 | Mesa | `builders/conveyor.ts` `BELT` | `halfW` 0,47, `endGap` 0,03, tablero 0,045 + 0,02, `base.inset` 0,012 | tablero y su base cerrada (el hilo de sombra bajo el tablero) |
 | Banda | `BELT.band`, `BELT.edge` | 0,4; cantos 0,03 × 0,025 | la goma y sus cantos |
 | Rayas | `BELT.stripe` | cada 0,25, 0,07 de ancho | ritmo visual del movimiento |
 | A | `BELT.pad`, `BELT_GUARD`, `BELT_ICON`, `BELT_MARKER` | almohadilla 0,43; barandillas 0,12 de alto; icono; marcador 0,43 | almohadilla, barandillas, icono de dejar, marcador |
-| B | `BELT_SKIRTING`, `BELT_CUE`, `BELT_GLOW`, `BELT_BURST` | rodapié 0,06 × 0,03 | rodapié, pegatina, luz, acierto |
+| B y laterales | `BELT_SKIRTING`, `BELT_CUE`, `BELT_GLOW`, `BELT_BURST` | rodapié 0,06 × 0,03 | rodapié, pegatina, luz, acierto |
 | Botón | `builders/conveyor.ts` `BELT_BUTTON`, `BELT_BUTTON_ICON` | almohadilla 0,43 de medio lado, radio 0,08, 0,02 de grueso (la de A); `dip` 0,01; flecha: vuelta de 0,14 de radio y 0,075 de trazo, cola desde −0,2, punta 0,11 × 0,14 | la almohadilla, su flecha, cuánto se hunde |
 | Halo del botón | `builders/conveyor.ts` `BELT_BUTTON_HALO` | desde 0,02 bajo el borde de la almohadilla; paradas (más allá del borde → alfa) 0 → 1, 0,2 → 0,8, 0,45 → 0,38, 0,7 → 0; a 0,004 del suelo; 6 tramos por esquina | cuánto se derrama la luz por el suelo y cómo se difumina |
 | Respuesta del botón | `views/ConveyorView.ts` `BUTTON_FEEL` | baja `downSec` 0,1 s, sube `upSec` 0,3 s; encendida: `litRise` 0,2 s, `litFade` 0,9 s, `litGlow` 1,3, `litHalo` 0,95, tono `haloLift` +0,12; encima: `standGlow` 0,24, `standHalo` 0,3, `standRate` 10; rechazo: `refusedFlash` +0,1, `refusedHalo` +0,12, `refusedSec` 0,3 s | el hundido; la luz al aceptar (la almohadilla y su halo, su tono, cuánto tarda en encenderse y en apagarse al llegar la caja; mientras vuelve, fija); el brillo y el halo tenue con la carretilla encima (`standGlow` / `standHalo` 0 los quitan); el destello al rechazar |
@@ -788,11 +895,12 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
 | Colores | `Theme.conveyor` | `belt`, `stripe`, `edge`, `top`, `side`, `icon`, `identity` (4) | banda, rayas, cantos, tablero, base y barandillas, icono de A y flecha del botón, colores de identidad (A, B y el botón) |
 | Zumbido | `audio/sfx.ts` `BELT_HUM_HZ`, `BELT_HUM_OCTAVE`, `BELT_HUM_LEVEL`, `BELT_HUM_WHISPER`, `BELT_HUM_LOWPASS_HZ` | 140 → 196 Hz, 0,28, 0,014, 0,6, 760 Hz | tono, octava, volumen, susurro y calidez |
 | Golpes | `SfxPlayer.beltDrop` / `beltLand` | — | el «tup» de A (también al volver) y el golpe de B |
+| «Clac» del desvío | `audio/sfx.ts` `BELT_DIVERT` | 980 Hz (q 1,8), toque 265 Hz, 0,11 | tono y volumen |
 | Clic del botón | `audio/sfx.ts` `BUTTON_CLICK` | 1650 Hz (q 2,4), tono 520 Hz, 0,16, sube a 0,11 s; rechazo 900 Hz, «no» a 0,06 s y 0,6 | el clic de la almohadilla y el «no» suave |
 
 Reglas con decisión propia, fáciles de cambiar en un solo sitio: qué caja va por la cinta en el modelo (con botón,
-cualquiera; sin él, solo la destinada: `solver.ts` `validDrop`), B llena = la caja se queda en A
-(`GameState.dropInStorage`), una caja a la vez (`ConveyorSystem.load` / `LevelGrid.seal`), la fila de B en
+cualquiera; sin él, solo la destinada: `solver.ts` `validDrop`), por qué salida sale una caja (`core/conveyors.ts`
+`beltRoute`, H3), sin ruta = la caja se queda en A (`GameState.dropInStorage`), una caja a la vez (`ConveyorSystem.load` / `LevelGrid.seal`), la fila de B en
 `STORAGE_ACCESS` (`engages: false`), la altura de la mesa (`FLOOR_BELT_LEVEL`; las puntas a la de su casilla:
 `beltEndLevels`, que validateLevel escribe como su `baseLevel`), qué para a las púas vacías (solo la cara de carga de A
 y sus barandillas: `CollisionWorld.fromLevel` `solidBases`, decisión U), la horquilla quieta dentro de A

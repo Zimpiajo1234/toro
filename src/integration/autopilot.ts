@@ -18,20 +18,22 @@
  * straight out. The forks go by the keys at every unit (rule 9): it first picks the level with the fork keys
  * (InputFrame.forkStep, one press per level, like F / V: hint.storage) and waits for the forks there (a rack's shelf
  * or a stack's level: logic counts both in levels), then drives in and drops, or lifts the box there.
- * Conveyor belts (docs/CONVEYOR.md): a box the plan sends to a belt's end exit is set down on the belt's input (on its
+ * Conveyor belts (docs/CONVEYOR.md): a box the plan sends to a belt's exit is set down on the belt's input (on its
  * table: its slot's level is the belt's height, so F raises the forks to it one cell short, outside it, as at a rack's
  * level-1 slot), and the belt brings it there; then, as at any unit standing above the floor (docs/STORAGE.md «Nivel
  * base»: F / V do nothing while the tines reach over it), it backs straight out to the cell it came from and only there
- * lowers the forks with V. While the box is on its way the planner already sees it in the end exit (liveStacks), and
+ * lowers the forks with V. While the box is on its way the planner already sees it in its exit (liveStacks), and
  * the next move at that belt (or the end of the level) waits for the belt to deliver it, as a player would. A box lifted
  * off such a unit (a belt's input: one waiting there, its end exit full, or one its button brought back) is reached the
  * same way: one cell short, F there (the tines still outside), then in under it. A move the plan makes «from» a belt's
  * end exit (H2) is its button first: the forklift drives onto the button's pad (H2b) straight in from a cell beside it,
  * the shortest way and whatever it then faces (H2c), presses the action standing on it (no move), backs out the way it
- * came in, waits for the belt to bring the box back and then lifts it off the input as above. It never picks or drops
+ * came in, waits for the belt to bring the box back and then lifts it off the input as above (a side exit, H3, is worked just the same: the belt picks it, and the pilot
+ * remembers the order its wrong boxes arrived in, since the button only brings back the last one). It never picks or drops
  * standing on a pad (the plan never asks it to: there the action is the press).
  */
 import { angleDelta } from '../core/math';
+import { beltExitIdsOf } from '../core/conveyors';
 import { FACING_X, FACING_Z } from '../core/racks';
 import { baseLevelOf, storageSlotsOf, type StorageSlotRef } from '../core/storage';
 import { worldToCell, type GameEvent, type GameSnapshot, type LevelData, type StorageSkin, type Vec2 } from '../core/types';
@@ -44,11 +46,14 @@ import {
   greedySearch,
   isFree,
   lift,
+  lockedAt,
   minMovesFrom,
+  movedStacks,
   occupancyOf,
   pickupStarts,
   reachableFrom,
   type Move,
+  writeArrivals,
   type Stacks,
 } from '../data/levels/solver';
 import { GameState } from '../logic/GameState';
@@ -60,18 +65,20 @@ const NO_POSES: ReadonlySet<number> = new Set();
  * Live stacks from the snapshot (resting boxes by position — floor cell or storage position — ordered by level). A
  * stored box names its storage level (`slotId`, any skin): the position it rests on (a shelf; a stack column, whatever
  * the level). A box on its way down a conveyor belt (settling on its input, riding it: still in the input's slot) is
- * where the model puts it: in its belt's end exit (`feeds`). One its button sends back (H2) is already in the input's
- * slot, where it ends.
+ * where the model puts it: in the exit its route gives it (ConveyorState.exitSlotId). One its button sends back (H2) is
+ * already in the input's slot, where it ends. `arrivals`: the exit slots that hold a box the button could bring back, in
+ * the order those boxes arrived (H3: Pilot.arrivals; a box still on its way comes last), for a belt with side exits.
  */
-export function liveStacks(grid: LevelGrid, snap: GameSnapshot): Stacks {
-  const stacks: Stacks = new Array<string>(grid.posCount).fill('');
-  const onItsWay = new Set<string>();
-  for (const belt of snap.conveyors) if (belt.boxId !== null && belt.direction > 0) onItsWay.add(belt.boxId);
+export function liveStacks(grid: LevelGrid, snap: GameSnapshot, arrivals: readonly string[] = []): Stacks {
+  const stacks: Stacks = new Array<string>(grid.entryCount).fill('');
+  const onItsWay = new Map<string, string>();
+  for (const belt of snap.conveyors) if (belt.boxId !== null && belt.direction > 0 && belt.exitSlotId) onItsWay.set(belt.boxId, belt.exitSlotId);
   const resting = snap.boxes.filter((b) => b.cell).sort((a, b) => a.level - b.level);
   for (const b of resting) {
-    const pos = b.slotId !== null ? grid.positionOfSlot(b.slotId) : grid.index(b.cell!.x, b.cell!.z);
-    stacks[onItsWay.has(b.id) && grid.feeds[pos] >= 0 ? grid.feeds[pos] : pos] += boxCode(b);
+    const slot = onItsWay.get(b.id) ?? b.slotId;
+    stacks[slot !== null ? grid.positionOfSlot(slot) : grid.index(b.cell!.x, b.cell!.z)] += boxCode(b);
   }
+  writeArrivals(grid, stacks, [...arrivals, ...onItsWay.values()].map((slot) => grid.positionOfSlot(slot)).filter((pos) => !lockedAt(grid, stacks, pos)));
   return stacks;
 }
 
@@ -116,6 +123,8 @@ function emptyPath(grid: LevelGrid, occ: Int16Array, from: number, to: number, c
 class Pilot {
   readonly state: GameState;
   readonly events: GameEvent[] = [];
+  /** The belts' exit slots holding a box their button could bring back, oldest arrival first (liveStacks). */
+  readonly arrivals: string[] = [];
   frames = 0;
   /**
    * Fork level presses (F / V), also by the skin of the unit they were pressed at, and frames driven in reverse (S):
@@ -138,16 +147,24 @@ class Pilot {
     const len = Math.hypot(mx, mz);
     if (len > 1) (mx /= len), (mz /= len);
     const ev = this.state.update(this.dt, { move: { x: mx, z: mz }, actionPressed: action });
-    for (const e of ev) this.events.push(e);
+    this.note(ev);
     this.frames++;
     return ev;
+  }
+  /** Keeps a frame's events, and what they say of the belts' arrivals. */
+  private note(events: readonly GameEvent[]) {
+    for (const e of events) {
+      this.events.push(e);
+      if (e.type === 'beltDelivered' && !e.correct) this.arrivals.push(e.slotId);
+      else if (e.type === 'beltButton' && e.accepted) this.arrivals.splice(this.arrivals.lastIndexOf(e.fromSlotId), 1);
+    }
   }
   /** One frame with a fork level press (F = +1 / V = −1), then one frame released. */
   fork(step: -1 | 1) {
     this.controls.forkSteps++;
     const at = this.snap.hint.storage;
     if (at) this.controls.forkStepsAt[at.skin]++;
-    for (const e of this.state.update(this.dt, { move: { x: 0, z: 0 }, actionPressed: false, forkStep: step })) this.events.push(e);
+    this.note(this.state.update(this.dt, { move: { x: 0, z: 0 }, actionPressed: false, forkStep: step }));
     this.frames++;
     this.tick(0, 0);
   }
@@ -175,8 +192,7 @@ class Pilot {
   /** One frame of vehicle controls (the keyboard's W / S / A / D): throttle < 0 backs up. */
   drive(throttle: number, steer: number) {
     if (throttle < 0) this.controls.reverseFrames++;
-    const ev = this.state.update(this.dt, { move: { x: 0, z: 0 }, drive: { throttle, steer }, actionPressed: false });
-    for (const e of ev) this.events.push(e);
+    this.note(this.state.update(this.dt, { move: { x: 0, z: 0 }, drive: { throttle, steer }, actionPressed: false }));
     this.frames++;
   }
   /** Back up in a straight line (S) until the forklift centre reaches `p`, easing off near it like a player. */
@@ -335,7 +351,7 @@ export function autopilot(level: LevelData, dt: number, opening: readonly Move[]
   let moves = 0;
   let queue: Move[] = opening.slice();
   /** Stacks the remaining plan expects; any mismatch with the live state triggers a replan. */
-  let expected: Stacks | null = queue.length > 0 ? liveStacks(grid, pilot.snap) : null;
+  let expected: Stacks | null = queue.length > 0 ? liveStacks(grid, pilot.snap, pilot.arrivals) : null;
   const fail = (note: string): Outcome => {
     const f = pilot.snap.forklift;
     log?.(`stopped: ${note} · forklift at ${f.pos.x.toFixed(2)},${f.pos.z.toFixed(2)} heading ${((f.heading * 180) / Math.PI).toFixed(0)}° carrying ${f.carrying ?? '-'}`);
@@ -369,18 +385,20 @@ export function autopilot(level: LevelData, dt: number, opening: readonly Move[]
     return best;
   };
   /**
-   * The move works at a conveyor belt: onto its input, into its end exit (through the input), off its input or out of
-   * its end exit (its button).
+   * The move works at a conveyor belt: onto its input, into one of its exits (through the input), off its input or out of
+   * one of its exits (its button).
    */
-  const atBelt = (move: Move) => grid.feeds[move.drop] >= 0 || grid.fedBy[move.drop] >= 0 || grid.feeds[move.from] >= 0 || grid.fedBy[move.from] >= 0;
-  /** Each belt's end exit (its position) with a button (H2): the belt's id and its button's pad. */
+  const atBelt = (move: Move) => [move.from, move.drop].some((pos) => grid.feeds[pos].length > 0 || grid.fedBy[pos] >= 0);
+  /** Each exit (its position) of a belt with a button (H2): the belt's id and its button's pad. */
   const buttons = new Map<number, { id: string; pad: number }>();
   for (const belt of level.conveyors ?? []) {
-    const exit = slots.find((s) => s.unit.id === belt.output);
-    if (belt.button && exit) buttons.set(grid.positionOfSlot(exit.id), { id: belt.id, pad: grid.index(belt.button.x, belt.button.z) });
+    const exits = beltExitIdsOf(belt);
+    if (belt.button)
+      for (const s of slots)
+        if (exits.includes(s.unit.id)) buttons.set(grid.positionOfSlot(s.id), { id: belt.id, pad: grid.index(belt.button.x, belt.button.z) });
   }
   /**
-   * H2b: press the button of the belt whose end exit is `exit` and wait for the belt to bring its box back to its input.
+   * H2b: press the button of the belt one of whose exits is `exit` and wait for the belt to bring its box back to its input.
    * The forklift drives onto the button's pad straight in from a free cell beside it, the shortest way, whatever it then
    * faces (H2c: heading into the belt's input from a pad beside it, the tines only reach into its table's base, below
    * the slot the box comes back to, and the press is accepted); standing on it, it presses the action and backs straight
@@ -425,7 +443,7 @@ export function autopilot(level: LevelData, dt: number, opening: readonly Move[]
       if (!pilot.waitForBelts()) return fail('a conveyor belt never delivered its box');
       continue;
     }
-    const stacks = liveStacks(grid, snap);
+    const stacks = liveStacks(grid, snap, pilot.arrivals);
     const fc = worldToCell(snap.forklift.pos, level.size);
     const fcell = grid.index(fc.x, fc.z);
     const replan = () => {
@@ -442,21 +460,19 @@ export function autopilot(level: LevelData, dt: number, opening: readonly Move[]
     const plan = queue.shift()!;
     const input = grid.fedBy[plan.from];
     if (input >= 0) {
-      // Out of a belt's end exit (H2): its button brings the box back to the input first (no move), and the move goes on
+      // Out of a belt's exit (H2): its button brings the box back to the input first (no move), and the move goes on
       // from there, the box lifted off the input.
       if (!found) return fail(`no executable route for the box at ${plan.from}`);
       log?.(`move ${moves + 1}: the button of the belt of ${slots[grid.slotAt(plan.from)].id}`);
       const refused = pressButton(plan.from);
       if (refused) return fail(refused);
       queue.unshift({ ...plan, from: input });
-      expected = lift(stacks, plan.from);
-      expected[input] += stacks[plan.from].slice(-1);
+      expected = movedStacks(grid, stacks, plan.from, input);
       continue;
     }
     const from = plan.from;
     const lifted = lift(stacks, from);
-    expected = lifted.slice();
-    expected[plan.drop] += stacks[from][stacks[from].length - 1];
+    expected = movedStacks(grid, stacks, from, plan.drop);
     // A stored box by its storage level (the top one of a stack column); a floor box on top of its cell.
     const fromSlot = slotAt(from, stacks[from].length - 1);
     const fromCell = grid.cellOf(from);
@@ -468,7 +484,7 @@ export function autopilot(level: LevelData, dt: number, opening: readonly Move[]
     const bestChain = found.chain;
     const bestEmpty = found.path;
     // The storage levels to select first with F / V (every unit): where the box is lifted from, where it is set down (a
-    // box bound for a belt's end exit goes onto its input: the belt brings it on).
+    // box bound for a belt's exit goes onto its input: the belt brings it on).
     const pickSlot = fromSlot;
     const dropAt = grid.fedBy[plan.drop] >= 0 ? grid.fedBy[plan.drop] : plan.drop;
     const toSlot = slotAt(dropAt, lifted[dropAt].length);

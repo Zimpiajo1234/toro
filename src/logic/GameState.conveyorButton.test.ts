@@ -607,6 +607,7 @@ describe('ConveyorSystem running back (logic/conveyor.ts)', () => {
     const calls: string[] = [];
     const host: ConveyorHost = {
       started: (b) => calls.push(`started ${b}`),
+      diverted: (b) => calls.push(`diverted ${b}`),
       arrived: (b, box) => calls.push(`arrived ${b} ${box}`),
       returned: (b, box) => calls.push(`returned ${b} ${box}`),
     };
@@ -629,7 +630,7 @@ describe('ConveyorSystem running back (logic/conveyor.ts)', () => {
     const runs = [1 / 60, 1 / 20, 1 / 7].map((dt) => {
       const { system, boxes, calls, host } = belt();
       boxes[0].pos = { ...centre(3, 0) };
-      system.reverse(0, 0, 'b1');
+      system.reverse(0, 1, 0, 'b1');
       expect(system.states[0]).toMatchObject({ phase: 'settling', boxId: 'b1', direction: -1, progress: 1, travel: 0 });
       expect(system.isIdle(0)).toBe(false);
       let startedAt = -1;

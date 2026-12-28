@@ -116,6 +116,13 @@ export const BUTTON_CLICK = {
 } as const;
 
 /**
+ * A conveyor belt turning a box off into a side exit (docs/CONVEYOR.md H3): a soft wooden «clac», a guide tipping over:
+ * a short band of noise around `hz` with a low knock (`knock`) under it, at `level` (peak), quieter than the box's
+ * landing just after and well under a drop.
+ */
+export const BELT_DIVERT = { hz: 980, q: 1.8, knock: 265, level: 0.11 } as const;
+
+/**
  * Soft, tactile sound effects. Every sound is built from two primitives (filtered noise hit, enveloped
  * tone) plus the bell, the wooden marimba and a pad for the level-complete swell. Nothing is harsh; the only "no" is
  * the soft, muffled wrong-target buzz of the levels with storage (wrongBuzz), and its shorter, softer echo when a belt's
@@ -255,8 +262,8 @@ export class SfxPlayer {
   }
 
   /**
-   * Conveyor belts: the box comes to rest in the belt's end exit, at `t`: a soft landing knock (the box easing to a
-   * stop at the end of the table, inside its low fence: a light muffled "tok", no sub), softer than a drop. Pass
+   * Conveyor belts: the box comes to rest in one of the belt's exits, at `t`: a soft landing knock (the box easing to a
+   * stop on its table, inside the low skirting: a light muffled "tok", no sub), softer than a drop. Pass
    * `chimeMidi` only when the end exit now holds its destined box: the chime in the timbre of its cue's `match`
    * follows, as in a rack slot.
    */
@@ -266,6 +273,17 @@ export class SfxPlayer {
     this.noiseHit(t, { type: 'bandpass', freq: vary(r, 720, VARIANCE), q: 1.4, peak: vary(r, 0.16, VARIANCE), attack: 0.003, tau: 0.024 });
     if (chimeMidi === null) return;
     this.chime(t + range(r, 0.04, 0.06), chimeMidi, final, null, match);
+  }
+
+  /**
+   * Conveyor belts (H3): the box turns off the belt into a side exit, at `t`: the soft «clac» of its guide
+   * (BELT_DIVERT). The landing (beltLand) follows as it comes to rest there.
+   */
+  beltDivert(t: number): void {
+    const r = this.rng;
+    const D = BELT_DIVERT;
+    this.noiseHit(t, { type: 'bandpass', freq: vary(r, D.hz, VARIANCE), q: D.q, peak: vary(r, D.level, VARIANCE), attack: 0.003, tau: 0.016 });
+    this.toneHit(t, { type: 'sine', freq: vary(r, D.knock, VARIANCE), freqEnd: vary(r, D.knock * 0.75, VARIANCE), glideSec: 0.04, peak: vary(r, D.level * 0.7, VARIANCE), attack: 0.004, tau: 0.03, lowpass: 640 });
   }
 
   /**

@@ -26,6 +26,7 @@ import {
   assignBoxes,
   assignmentsOf,
   criteriaOf,
+  cueOf,
   meets,
   sameKind,
   sortableOf,
@@ -34,7 +35,7 @@ import {
   type Sortable,
 } from '../core/sorting';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, baseLevelOf, cellOf, frontOf, slotIdOf, storageSlotsOf } from '../core/storage';
-import { FLOOR_BELT_LEVEL, beltEndLevels, buttonEntriesOf } from '../core/conveyors';
+import { FLOOR_BELT_LEVEL, beltEndLevels, buttonEntriesOf, sideExitsOf } from '../core/conveyors';
 import { dockRailsOf } from '../core/docks';
 import { GAME_CONFIG } from '../config';
 
@@ -272,7 +273,9 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   // end exit (one of skin beltOut), the input loaded from the side away from the belt, the end exit fed from the belt's
   // last cell. Every cell a floor piece for now (the ramp and the ceiling pieces come later: the data already carries
   // them), a table at FLOOR_BELT_LEVEL (its cells' height, by default), on cells of its own: nothing else stands on a
-  // belt (an obstacle for the body and the load). Its button (H2), if any, is a cell of its own too: a pad on the floor
+  // belt (an obstacle for the body and the load). Its side exits (H3: units of skin beltOut too, always with a cue) stand
+  // beside its cells, one per cell at most, each fed from the cell it touches: that cell and their belt order come from
+  // the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
   // (H2b), driven onto from a free floor cell beside it and pressed standing on it, never an obstacle, where nothing
   // starts and no unit is loaded from (checked once every obstacle is known).
   const conveyors: LevelConveyor[] = arr(r.conveyors, 'conveyors').map((c, i) => {
@@ -289,12 +292,20 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
             : fail(`${where}.piece must be ${CONVEYOR_PIECES.join(', ')}`);
       return { x: int(co.x, `${where}.x`), z: int(co.z, `${where}.z`), piece, height: co.height === undefined ? FLOOR_BELT_LEVEL : num(co.height, `${where}.height`) };
     });
+    // Side exits (H3): by unit id, or as `{ unit, cell }` (what validateLevel gives back).
+    const exits = arr(o.exits, `${name}.exits`).map((exit, j) => {
+      const where = `${name}.exits[${j}]`;
+      if (typeof exit === 'string') return { unit: exit, cell: -1 };
+      const eo = obj(exit, where);
+      return { unit: str(eo.unit, `${where}.unit`), cell: eo.cell === undefined ? -1 : int(eo.cell, `${where}.cell`) };
+    });
     const button = o.button === undefined ? undefined : obj(o.button, `${name}.button`);
     return {
       id: o.id === undefined ? `c${i + 1}` : str(o.id, `${name}.id`),
       input: str(o.input, `${name}.input`),
       output: str(o.output, `${name}.output`),
       cells,
+      ...(exits.length > 0 ? { exits } : {}),
       ...(button ? { button: { x: int(button.x, `${name}.button.x`), z: int(button.z, `${name}.button.z`) } } : {}),
     };
   });
@@ -302,7 +313,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   const beltOfUnit = new Map<number, number>();
   /** The conveyor of each button pad (by its cell key, H2b): floor, yet nothing starts there. */
   const pads = new Map<string, number>();
-  /** The base level a belt gives each of its two units (by unit index): its height there. */
+  /** The base level a belt gives each of its units (by unit index): its height there. */
   const beltBases = new Map<number, number>();
   conveyors.forEach((belt, i) => {
     const name = `conveyors[${i}]`;
@@ -317,7 +328,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       const u = units.findIndex((unit) => unit.id === id);
       if (u < 0 || units[u].skin !== skin) fail(`${name}.${role} "${id}" is not a ${wordsOf(skin).one} (a storage unit of skin ${skin})`);
       const other = beltOfUnit.get(u);
-      if (other !== undefined) fail(`${names[u]} belongs to conveyors[${other}] and to ${name}: every belt has its own input and end exit`);
+      if (other !== undefined) fail(`${names[u]} belongs to conveyors[${other}] and to ${name}: every belt has its own input and exits`);
       beltOfUnit.set(u, i);
       return u;
     };
@@ -337,6 +348,28 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       fail(`${names[input]} must face ${away}: a belt input is loaded from the side away from its belt`);
     if (units[output].access.kind !== 'belt' || units[output].access.facing !== away)
       fail(`${names[output]} must face ${away}: a belt's end exit takes its box from the belt's last cell`);
+    // Its side exits (H3): each beside one belt cell (a straight run: never two), fed from it, one per cell.
+    const sides = sideExitsOf(belt).map((exit, j) => {
+      const where = `${name}.exits[${j}]`;
+      const u = unitOf(exit.unit, 'beltOut', `exits[${j}]`);
+      const cell = belt.cells.findIndex((c) => Math.abs(c.x - units[u].x) + Math.abs(c.z - units[u].z) === 1);
+      if (cell < 0) fail(`${where} "${exit.unit}" touches no side of its belt: a side exit stands right beside one of its belt cells`);
+      if (exit.cell >= 0 && exit.cell !== cell) fail(`${where}.cell must be ${cell}: "${exit.unit}" stands beside that belt cell`);
+      const { x, z } = belt.cells[cell];
+      const toBelt = FACINGS.find((f) => units[u].x + FACING_X[f] === x && units[u].z + FACING_Z[f] === z)!;
+      if (units[u].access.kind !== 'belt' || units[u].access.facing !== toBelt)
+        fail(`${names[u]} must face ${toBelt}: a side exit takes its box from the belt cell beside it`);
+      const cue = units[u].columns[0][0];
+      if (cue === null || cueOf(cue) === null) fail(`${names[u]} needs a cue: a «libre» side exit would take every box`);
+      return { unit: exit.unit, cell, u };
+    });
+    sides.sort((a, b) => a.cell - b.cell);
+    for (let j = 1; j < sides.length; j++) {
+      const { x, z } = belt.cells[sides[j].cell];
+      if (sides[j].cell === sides[j - 1].cell)
+        fail(`${name} has two side exits at its belt cell ${x},${z} ("${sides[j - 1].unit}" and "${sides[j].unit}"): one per belt cell, or their order would be undefined`);
+    }
+    if (sides.length > 0) belt.exits = sides.map(({ unit, cell }) => ({ unit, cell }));
     for (const cell of belt.cells) {
       const k = cellKey(cell);
       if (!inBounds(cell.x, cell.z)) fail(`${name} leaves the warehouse at ${k}`);
@@ -354,10 +387,11 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       if (other !== undefined) fail(`${name}.button is at ${k}, where the button of conveyors[${other}] is: every button has a cell of its own`);
       pads.set(k, i);
     }
-    // Its input and end exit stand on the belt (docs/CONVEYOR.md): their slots at its height next to each.
+    // Its input and its exits stand on the belt (docs/CONVEYOR.md): their slots at its height next to each.
     const ends = beltEndLevels(belt);
     beltBases.set(input, ends.input);
     beltBases.set(output, ends.output);
+    sides.forEach(({ u }, j) => beltBases.set(u, ends.exits[j]));
   });
   units.forEach((unit, u) => {
     if ((unit.skin === 'beltIn' || unit.skin === 'beltOut') && !beltOfUnit.has(u))

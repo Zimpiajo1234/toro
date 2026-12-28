@@ -133,7 +133,7 @@ describe('validateLevel: conveyor belts', () => {
     expect(failsWith((raw) => (belt(raw).input = 'e9'))).toBe('conveyors[0].input "e9" is not a belt input (a storage unit of skin beltIn)');
     expect(failsWith((raw) => (belt(raw).output = 'e1'))).toBe('conveyors[0].output "e1" is not a belt exit (a storage unit of skin beltOut)');
     expect(failsWith((raw) => (raw.conveyors = []))).toBe("beltInputs[0] belongs to no conveyor: a belt's input and end exit come with their belt");
-    expect(failsWith((raw) => (raw.conveyors = [belt(raw), { ...belt(raw) }]))).toBe('beltInputs[0] belongs to conveyors[0] and to conveyors[1]: every belt has its own input and end exit');
+    expect(failsWith((raw) => (raw.conveyors = [belt(raw), { ...belt(raw) }]))).toBe('beltInputs[0] belongs to conveyors[0] and to conveyors[1]: every belt has its own input and exits');
     expect(failsWith((raw) => (raw.conveyors = [{ ...belt(raw), id: 'k' }, { ...belt(raw), id: 'k' }]))).toBe('duplicate conveyor id "k"');
   });
 
@@ -212,5 +212,70 @@ describe('validateLevel: conveyor belts', () => {
     ];
     two.conveyors = [belt(two), { input: 'e2', output: 's2', cells: [{ x: 5, z: 1 }] }];
     expect(fails(two)).toBe('more than one complete assignment: beltExits[0].columns[0][0] may take blue/circle or blue/square');
+  });
+});
+
+describe('validateLevel: side exits (H3)', () => {
+  /** The base level with a second belt cell and two side exits: s2 beside its first cell, s3 beside its second one. */
+  const withSides = (edit: (raw: Raw) => void = () => {}) => {
+    const raw = base();
+    units(raw)[0].z = 3;
+    raw.storage = [
+      ...units(raw),
+      { skin: 'beltOut', x: 1, z: 2, access: { kind: 'belt', facing: 'west' }, columns: [[{ symbol: 'square' }]] },
+      { skin: 'beltOut', x: 1, z: 1, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'coral' }]] },
+    ];
+    belt(raw).cells = [
+      { x: 0, z: 2 },
+      { x: 0, z: 1 },
+    ];
+    belt(raw).exits = ['s3', 's2'];
+    raw.boxes = [...(raw.boxes as Raw[]), { id: 'b3', color: 'yellow', symbol: 'square', x: 4, z: 0 }, { id: 'b4', color: 'coral', symbol: 'diamond', x: 6, z: 0 }];
+    edit(raw);
+    return raw;
+  };
+  const failsSides = (edit: (raw: Raw) => void) => fails(withSides(edit));
+
+  it('works out each one\'s belt cell and their belt order from the map, at that cell\'s height; gives a level back as it is', () => {
+    const level = validateLevel(withSides(), 'x');
+    expect(level.conveyors![0].exits).toStrictEqual([
+      { unit: 's2', cell: 0 },
+      { unit: 's3', cell: 1 },
+    ]);
+    expect(level.storage!.map((u) => [u.id, u.baseLevel])).toEqual([
+      ['e1', 1],
+      ['s1', 1],
+      ['s2', 1],
+      ['s3', 1],
+    ]);
+    expect(validateLevel(structuredClone(level), 'x')).toStrictEqual(level);
+    expect(validateLevel(base(), 'x').conveyors![0]).not.toHaveProperty('exits');
+  });
+
+  it('refuses one that touches no belt side, two on one belt cell, a wrong facing, no cue, another belt\'s unit, a box on it', () => {
+    expect(failsSides((raw) => (units(raw)[2].x = 3))).toBe('conveyors[0].exits[1] "s2" touches no side of its belt: a side exit stands right beside one of its belt cells');
+    // Beside the input: no belt cell there.
+    expect(failsSides((raw) => (units(raw)[2].z = 3))).toBe('conveyors[0].exits[1] "s2" touches no side of its belt: a side exit stands right beside one of its belt cells');
+    // Opposite sides of one belt cell (the belt moved off the wall).
+    const opposite = withSides((raw) => {
+      for (const unit of units(raw).slice(0, 2)) unit.x = 2;
+      belt(raw).cells = [
+        { x: 2, z: 2 },
+        { x: 2, z: 1 },
+      ];
+      units(raw)[2].access = { kind: 'belt', facing: 'east' };
+      Object.assign(units(raw)[3], { x: 3, z: 2 });
+      Object.assign((raw.boxes as Raw[])[0], { x: 4, z: 4 });
+    });
+    expect(fails(opposite)).toMatch(/^conveyors\[0\] has two side exits at its belt cell 2,2 \("s[23]" and "s[23]"\): one per belt cell, or their order would be undefined$/);
+    expect(failsSides((raw) => (units(raw)[2].access = { kind: 'belt', facing: 'south' }))).toBe('beltExits[1] must face west: a side exit takes its box from the belt cell beside it');
+    expect(failsSides((raw) => (units(raw)[2].columns = [[null]]))).toBe('beltExits[1] needs a cue: a «libre» side exit would take every box');
+    expect(failsSides((raw) => (belt(raw).exits = ['s2', 's9']))).toBe('conveyors[0].exits[1] "s9" is not a belt exit (a storage unit of skin beltOut)');
+    expect(failsSides((raw) => (belt(raw).exits = ['s2', 's1']))).toBe('beltExits[0] belongs to conveyors[0] and to conveyors[0]: every belt has its own input and exits');
+    expect(failsSides((raw) => (belt(raw).exits = ['s2']))).toBe("beltExits[2] belongs to no conveyor: a belt's input and end exit come with their belt");
+    expect(failsSides((raw) => (belt(raw).exits = [{ unit: 's2', cell: 1 }, 's3']))).toBe('conveyors[0].exits[0].cell must be 0: "s2" stands beside that belt cell');
+    expect(failsSides((raw) => Object.assign((raw.boxes as Raw[])[2], { x: 1, z: 2, level: 1 }))).toBe(
+      'box "b3" starts on beltExits[1]: a conveyor belt starts empty (a box rides it once set down on its input)',
+    );
   });
 });

@@ -1,10 +1,13 @@
 /**
  * Conveyor belts (docs/CONVEYOR.md), the shared geometry: a level's belts (`level.conveyors`), each a straight run of
- * belt cells from its input (a storage unit of skin `beltIn`) to its end exit (one of skin `beltOut`), both units of the
- * shared storage model (docs/STORAGE.md), and its button (H2: `LevelConveyor.button`, a cell of its own: since H2b a pad
- * on the floor). Validation, logic, the level solver and the render all read a belt through these. Pure.
+ * belt cells from its input (a storage unit of skin `beltIn`) to its end exit (one of skin `beltOut`), with side exits
+ * beside its cells (H3: `LevelConveyor.exits`, of skin `beltOut` too), all units of the shared storage model
+ * (docs/STORAGE.md), and its button (H2: `LevelConveyor.button`, a cell of its own: since H2b a pad on the floor); and
+ * the one rule that says which exit a box takes (`beltRoute`). Validation, logic, the level solver and the render all
+ * read a belt through these. Pure.
  */
-import type { CellPos, LevelConveyor, LevelData, LevelStorage } from './types';
+import type { CellPos, ConveyorExit, LevelConveyor, LevelData, LevelStorage, ZoneCriteria } from './types';
+import { cueOf, meets, type Sortable } from './sorting';
 import { storageOf } from './storage';
 
 /**
@@ -24,39 +27,97 @@ export function hasConveyors(level: Pick<LevelData, 'conveyors'>): boolean {
   return (level.conveyors?.length ?? 0) > 0;
 }
 
-/** A belt's input and end exit units (level.storage), or null when one of them is missing (validateLevel refuses it). */
-export function beltUnitsOf(
-  level: Pick<LevelData, 'storage'>,
-  conveyor: Pick<LevelConveyor, 'input' | 'output'>,
-): { input: LevelStorage; output: LevelStorage } | null {
-  const units = storageOf(level);
-  const input = units.find((unit) => unit.id === conveyor.input);
-  const output = units.find((unit) => unit.id === conveyor.output);
-  return input && output ? { input, output } : null;
+/** A belt's side exits (H3) in belt order (none → an empty list). */
+export function sideExitsOf(conveyor: Pick<LevelConveyor, 'exits'>): readonly ConveyorExit[] {
+  return conveyor.exits ?? NO_EXITS;
 }
 
-/**
- * The levels a belt's input and end exit stand at: the height of the belt cell next to each (validateLevel gives their
- * units that `baseLevel`). A floor belt: both on its table, FLOOR_BELT_LEVEL.
- */
-export function beltEndLevels(conveyor: Pick<LevelConveyor, 'cells'>): { input: number; output: number } {
-  const cells = conveyor.cells;
-  return { input: cells[0]?.height ?? FLOOR_BELT_LEVEL, output: cells[cells.length - 1]?.height ?? FLOOR_BELT_LEVEL };
+const NO_EXITS: readonly ConveyorExit[] = [];
+
+/** Every exit of a belt, by unit id, in the order a box meets them: its side exits in belt order, its end exit last. */
+export function beltExitIdsOf(conveyor: Pick<LevelConveyor, 'output' | 'exits'>): string[] {
+  return [...sideExitsOf(conveyor).map((exit) => exit.unit), conveyor.output];
 }
 
-/**
- * The cells a box rides through on belt `conveyor`, in order: its input's cell, every belt cell, its end exit's cell.
- * Empty when a unit is missing.
- */
-export function beltPathOf(level: Pick<LevelData, 'storage'>, conveyor: LevelConveyor): CellPos[] {
+/** An exit of a belt as the route reads it: its cue (null = «libre») and whether it stands at the end of the belt. */
+export interface BeltExitRule {
+  readonly cue: ZoneCriteria | null;
+  readonly end: boolean;
+}
+
+/** The exits of a belt (beltExitIdsOf order) as `beltRoute` reads them. Empty when a unit is missing. */
+export function beltExitRulesOf(level: Pick<LevelData, 'storage'>, conveyor: Pick<LevelConveyor, 'input' | 'output' | 'exits'>): BeltExitRule[] {
   const units = beltUnitsOf(level, conveyor);
   if (!units) return [];
-  return [{ x: units.input.x, z: units.input.z }, ...conveyor.cells.map((c) => ({ x: c.x, z: c.z })), { x: units.output.x, z: units.output.z }];
+  const cueOfUnit = (unit: LevelStorage) => {
+    const cue = unit.columns[0]?.[0];
+    return cue ? cueOf(cue) : null;
+  };
+  return [...units.exits.map((unit) => ({ cue: cueOfUnit(unit), end: false })), { cue: cueOfUnit(units.output), end: true }];
 }
 
-/** Index (in conveyorsOf) of the belt whose input or end exit is unit `unitId`, or -1. */
+/**
+ * The route rule (docs/CONVEYOR.md H3), the same for the game, the solver and the autopilot: a box set down on a belt's
+ * input goes to the first free side exit whose cue fits it (its cue, not its destiny), in belt order; else to the end
+ * exit, which takes any box; -1 when that one is full too (no route: the box stays on the input). `full(i)` says whether
+ * exit `i` of `exits` (beltExitIdsOf order) holds a box.
+ */
+export function beltRoute(exits: readonly BeltExitRule[], box: Sortable, full: (exit: number) => boolean): number {
+  for (let i = 0; i < exits.length; i++) {
+    const { cue, end } = exits[i];
+    if ((end || (cue !== null && meets(cue, box))) && !full(i)) return i;
+  }
+  return -1;
+}
+
+/**
+ * A belt's input, end exit and side exits (in belt order), as units (level.storage), or null when one of them is missing
+ * (validateLevel refuses it).
+ */
+export function beltUnitsOf(
+  level: Pick<LevelData, 'storage'>,
+  conveyor: Pick<LevelConveyor, 'input' | 'output' | 'exits'>,
+): { input: LevelStorage; output: LevelStorage; exits: LevelStorage[] } | null {
+  const units = storageOf(level);
+  const unitOf = (id: string) => units.find((unit) => unit.id === id);
+  const input = unitOf(conveyor.input);
+  const output = unitOf(conveyor.output);
+  const exits = sideExitsOf(conveyor).map((exit) => unitOf(exit.unit));
+  return input && output && exits.every((unit) => unit !== undefined) ? { input, output, exits: exits as LevelStorage[] } : null;
+}
+
+/**
+ * The levels a belt's input, end exit and side exits (in belt order) stand at: the height of the belt cell next to each
+ * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL.
+ */
+export function beltEndLevels(conveyor: Pick<LevelConveyor, 'cells' | 'exits'>): { input: number; output: number; exits: number[] } {
+  const cells = conveyor.cells;
+  const heightAt = (cell: number) => cells[cell]?.height ?? FLOOR_BELT_LEVEL;
+  return { input: heightAt(0), output: heightAt(cells.length - 1), exits: sideExitsOf(conveyor).map((exit) => heightAt(exit.cell)) };
+}
+
+/**
+ * The cells a box rides through on belt `conveyor` into its exit `unitId` (its end exit by default), in order: its
+ * input's cell, the belt cells up to that exit (every one to the end exit, up to the one it opens onto for a side one)
+ * and the exit's cell. Empty when a unit is missing.
+ */
+export function beltPathOf(level: Pick<LevelData, 'storage'>, conveyor: LevelConveyor, unitId: string = conveyor.output): CellPos[] {
+  const units = beltUnitsOf(level, conveyor);
+  const side = sideExitsOf(conveyor).findIndex((exit) => exit.unit === unitId);
+  if (!units || (side < 0 && unitId !== conveyor.output)) return [];
+  const exit = side < 0 ? units.output : units.exits[side];
+  const cells = side < 0 ? conveyor.cells : conveyor.cells.slice(0, sideExitsOf(conveyor)[side].cell + 1);
+  return [{ x: units.input.x, z: units.input.z }, ...cells.map((c) => ({ x: c.x, z: c.z })), { x: exit.x, z: exit.z }];
+}
+
+/** Index (in conveyorsOf) of the belt whose input or exit (its end one or a side one) is unit `unitId`, or -1. */
 export function conveyorOfUnit(level: Pick<LevelData, 'conveyors'>, unitId: string): number {
-  return conveyorsOf(level).findIndex((c) => c.input === unitId || c.output === unitId);
+  return conveyorsOf(level).findIndex((c) => c.input === unitId || c.output === unitId || isSideExit(c, unitId));
+}
+
+/** Unit `unitId` is a side exit (H3) of belt `conveyor`. */
+export function isSideExit(conveyor: Pick<LevelConveyor, 'exits'>, unitId: string): boolean {
+  return sideExitsOf(conveyor).some((exit) => exit.unit === unitId);
 }
 
 /**

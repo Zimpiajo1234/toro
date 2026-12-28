@@ -19,8 +19,9 @@ import { BELT, BELT_BUTTON } from '../builders/conveyor';
  * The white stripes across a conveyor belt's band (docs/CONVEYOR.md): thin bands that slide along it with its surface,
  * only while it runs (so the box and the stripes move as one: the motion reads at a glance), clipped at both ends of
  * the band. One small geometry per belt whose vertices move in place: `sync(travel)` places them for the distance the
- * surface has moved (ConveyorState.travel, signed: while the belt runs back, H2, they slide backwards); nothing is
- * allocated per frame.
+ * surface has moved (ConveyorState.travel, signed: while the belt runs back, H2, they slide backwards). A box turning off
+ * into a side exit (H3) takes them only as far as it still moves along the belt, so they ease to rest under it as it
+ * leaves; nothing is allocated per frame.
  */
 export class BeltStripes {
   readonly mesh: Mesh;

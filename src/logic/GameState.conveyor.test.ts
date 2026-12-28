@@ -539,6 +539,7 @@ describe('ConveyorSystem (logic/conveyor.ts)', () => {
     const calls: string[] = [];
     const host: ConveyorHost = {
       started: (b) => calls.push(`started ${b}`),
+      diverted: (b) => calls.push(`diverted ${b}`),
       arrived: (b, box) => calls.push(`arrived ${b} ${box}`),
       returned: (b, box) => calls.push(`returned ${b} ${box}`),
     };
@@ -549,7 +550,7 @@ describe('ConveyorSystem (logic/conveyor.ts)', () => {
   /** Runs a loaded belt at `dt` until it hands its box over: when it started and arrived, and the box z at time `at`. */
   function ride(dt: number, at = 1) {
     const { system, boxes, calls, host } = belt();
-    system.load(0, 0, 'b1');
+    system.load(0, 1, 0, 'b1');
     let startedAt = -1;
     let arrivedAt = -1;
     let zAt = Number.NaN;
@@ -588,7 +589,7 @@ describe('ConveyorSystem (logic/conveyor.ts)', () => {
     const { system, boxes, calls, host } = belt();
     const before = structuredClone(boxes);
     for (const dt of [1 / 60, 0, -1, Number.NaN]) system.update(dt, boxes, host);
-    system.load(0, 0, 'b1');
+    system.load(0, 1, 0, 'b1');
     for (const dt of [0, -1, Number.NaN]) system.update(dt, boxes, host);
     expect(calls).toEqual([]);
     expect(boxes).toEqual(before);

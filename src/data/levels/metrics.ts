@@ -5,7 +5,7 @@
 import type { LevelBox, LevelData, StorageSkin, ZoneCriteria } from '../../core/types';
 import { assignBoxes, assignmentsOf, criteriaOf, meets, sortableOf, targetsOf, usesSymbols, type Sortable } from '../../core/sorting';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, hasStorage, storageColumnsOf, storageOf, storageSlotsOf, type StorageSlotRef } from '../../core/storage';
-import { conveyorsOf } from '../../core/conveyors';
+import { conveyorsOf, sideExitsOf } from '../../core/conveyors';
 import { targetHolds, targetRefuted, type DifficultyMetric, type DifficultyTarget, type MetricRange } from '../difficulty';
 import {
   LevelGrid,
@@ -68,10 +68,10 @@ export interface LevelMetrics {
   trucks: { trucks: number; columns: number; levels: number; cued: number; free: number; loaded: number };
   /**
    * «cinta»: the conveyor belts (docs/CONVEYOR.md): how many, their belt cells (all of them, and the floor ones), their
-   * end exits (those with a cue are targets; the «libre» ones keep any box) and their buttons (H2: a wrong box at an
-   * exit comes back).
+   * end exits (those with a cue are targets; the «libre» ones keep any box), their buttons (H2: a wrong box at an exit
+   * comes back) and their side exits (H3: always with a cue; absent when there are none).
    */
-  belts: { belts: number; cells: number; floor: number; exits: number; cued: number; buttons: number };
+  belts: { belts: number; cells: number; floor: number; exits: number; cued: number; buttons: number; sides?: number };
   /**
    * «callejones»: states the forklift can reach from which the level can no longer be finished, explored around a
    * shortest plan (solver.deadEnds); null when not measured.
@@ -138,6 +138,7 @@ export function levelMetrics(level: LevelData, options: MetricsOptions = {}): Le
   const { rack, truck, beltOut } = storageCounts(level, grid);
   const belts = conveyorsOf(level);
   const beltCells = belts.flatMap((belt) => belt.cells);
+  const sides = belts.reduce((n, belt) => n + sideExitsOf(belt).length, 0);
   return {
     id: level.id,
     order: level.order,
@@ -165,9 +166,10 @@ export function levelMetrics(level: LevelData, options: MetricsOptions = {}): Le
       belts: belts.length,
       cells: beltCells.length,
       floor: beltCells.filter((cell) => cell.piece === 'suelo').length,
-      exits: beltOut.units,
-      cued: beltOut.cued,
+      exits: beltOut.units - sides,
+      cued: beltOut.cued - sides,
       buttons: belts.filter((belt) => belt.button !== undefined).length,
+      ...(sides > 0 ? { sides } : {}),
     },
     deadEnds:
       options.deadEndStates === undefined

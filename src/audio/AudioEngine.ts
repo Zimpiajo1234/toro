@@ -169,6 +169,10 @@ export class AudioEngine {
           // (the same either way: its button's run back too).
           rt.sfx.beltHum(now, event.runSec, event.rampSec);
           break;
+        case 'beltDiverted':
+          // The box turns off into a side exit (H3): a soft «clac», before the knock as it comes to rest.
+          rt.sfx.beltDivert(now);
+          break;
         case 'beltButton':
           // Its button (H2, a pad on the floor): its soft click; with nothing it can do, a duller one and a short muted
           // «no».
@@ -180,8 +184,8 @@ export class AudioEngine {
           rt.sfx.beltDrop(now);
           break;
         case 'beltDelivered': {
-          // The box comes to rest in the end exit (sliding in: no drop glide to wait for): the soft knock now, the chime
-          // only with its destined box, the soft "no" on a cued end exit it does not satisfy.
+          // The box comes to rest in an exit (sliding in: no drop glide to wait for): the soft knock now, the chime
+          // only with its destined box, the soft "no" on a cued exit it does not satisfy.
           const chord = this.composer.currentChord() ?? undefined;
           const chime = event.correct ? chimeNote(this.composer.keyPc, event.satisfiedCount, event.total, chord) : null;
           rt.sfx.beltLand(now, chime, event.correct && event.satisfiedCount >= event.total, match);
@@ -189,7 +193,7 @@ export class AudioEngine {
           break;
         }
         case 'beltBlocked':
-          // Set down on a belt's input whose end exit is full: it stays there; the soft "no" after its tup.
+          // Set down on a belt's input with no exit left for it: it stays there; the soft "no" after its tup.
           rt.sfx.wrongBuzz(now + DROP_LAND_SEC + WRONG_AFTER_LAND_SEC);
           break;
         case 'actionIdle':
@@ -413,7 +417,7 @@ export class AudioEngine {
       this.completeTail = event.correct && event.recipeLength > 1 ? (Math.round(event.recipeLength) - 1) * STACK_NOTE_GAP : 0;
       this.landSec = DROP_LAND_SEC;
     } else if (event.type === 'beltDelivered') {
-      // A conveyor belt's box: it slid into its end exit and is already there.
+      // A conveyor belt's box: it slid into its exit and is already there.
       this.droppedBoxId = event.boxId;
       this.completeTail = 0;
       this.landSec = 0;

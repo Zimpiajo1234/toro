@@ -91,7 +91,8 @@ export const STORAGE_SKINS: { readonly [S in StorageSkin]: StorageSkinRow } = {
   },
   beltOut: {
     support: 'shelves',
-    // A belt's end exit: one level with its cue (or «libre»), at its belt's height too, filled by the belt only.
+    // A belt's exits: one level with its cue (its end exit may be «libre»), at its belt's height too, filled by the belt
+    // only. Its side exits (H3) are the same thing beside the belt: the belt says which is which (LevelConveyor.exits).
     maxLevels: 1,
     maxColumns: 1,
     access: 'belt',

@@ -27,7 +27,7 @@ import {
   type ZoneCriteria,
 } from '../core/types';
 import { FACING_X, FACING_Z, runsAlongX } from '../core/racks';
-import { FLOOR_BELT_LEVEL, conveyorOfUnit, conveyorsOf } from '../core/conveyors';
+import { FLOOR_BELT_LEVEL, conveyorOfUnit, conveyorsOf, isSideExit } from '../core/conveyors';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, cellOf, frontOf, storageOf } from '../core/storage';
 import { DifficultySyntaxError, formatTargets, parseTargets, type DifficultyTarget } from './difficulty';
 import { validateLevel } from './validateLevel';
@@ -188,6 +188,10 @@ const HEADER_LIST = 'id, limit, tema, ventanas, rumbo, dificultad o nota';
 const ELEMENTS = ['caja', 'pila', 'zona', 'estantería', 'camión', 'cinta', 'planta'];
 /** A conveyor belt's legend entries (docs/CONVEYOR.md): its input, its cells and its end exit. */
 const BELT_EXAMPLE = '«A = cinta entrada», «~ = cinta» y «B = cinta final: azul ●»';
+/** A belt's side exit (H3): beside one of its cells, always with a cue. */
+const BELT_SIDE_EXAMPLE = '«1 = cinta salida: azul»';
+/** The words of a side exit: «cinta salida: azul», «cinta desvío: azul», «belt exit: blue». */
+const BELT_SIDE_WORDS: ReadonlySet<string> = new Set(['salida', 'desvio', 'exit']);
 /** First word of a belt entry. */
 const BELT_HEADS: ReadonlySet<string> = new Set(['cinta', 'belt', 'conveyor']);
 /** The pieces of a belt cell (docs/CONVEYOR.md «Las tres piezas»): «cinta» alone is the floor's. */
@@ -365,11 +369,12 @@ const COLUMN_WORDS: { readonly [S in StorageSkin]: ColumnWords } = {
 
 /**
  * One end of a conveyor belt in the legend (docs/CONVEYOR.md): its input «cinta entrada [(id)]» or its end exit
- * «cinta final [(id)]: pista». The id names the belt (either end may carry it).
+ * «cinta final [(id)]: pista», whose id names the belt (either end may carry it); or one of its side exits (H3), «cinta
+ * salida [(id)]: pista», whose id says which belt it belongs to when it touches two.
  */
 interface BeltEndSpec {
-  role: 'entrada' | 'final';
-  /** The end exit's cue (none = «libre»). */
+  role: 'entrada' | 'final' | 'salida';
+  /** An exit's cue (none = «libre», only at the end exit). */
   cue?: SlotSpec;
   id?: string;
   idPos?: Pos;
@@ -387,7 +392,7 @@ interface LegendDef {
   plant?: { variant?: number };
   /** A storage unit character: a storage rack or a loading dock's truck. */
   unit?: UnitSpec;
-  /** A conveyor belt's input or end exit. */
+  /** A conveyor belt's input, end exit or side exit. */
   beltEnd?: BeltEndSpec;
   /** A conveyor belt's cell: its piece. */
   beltCell?: { piece: ConveyorPiece };
@@ -655,16 +660,17 @@ class LevelParser {
     // Conveyor belts (docs/CONVEYOR.md): read off the map first; their inputs and end exits are storage units of their
     // own skins (beltIn, beltOut), placed below in STORAGE_SKIN_ORDER like every other unit.
     const belts = this.readBelts(legendOrder, beltCells, width, depth, cellPos);
-    const beltUnitIds: { input: string; output: string }[] = belts.map(() => ({ input: '', output: '' }));
+    const beltUnitIds: { input: string; output: string; sides: string[] }[] = belts.map(() => ({ input: '', output: '', sides: [] }));
     // Their buttons (H2): each on the belt its id names (the only belt, without one).
     const buttons = this.readButtons(legendOrder, buttonCells, belts, width, cellPos);
     for (const skin of STORAGE_SKIN_ORDER) {
       const words = STORAGE_WORDS[skin];
       if (skin === 'beltIn' || skin === 'beltOut') {
-        const order = skin === 'beltIn' ? belts.map((_, i) => i) : beltExitOrder(belts, legendOrder);
-        for (const i of order) {
+        const order = skin === 'beltIn' ? belts.map((_, belt) => ({ belt, side: -1 })) : beltExitOrder(belts, legendOrder);
+        for (const { belt: i, side } of order) {
           const belt = belts[i];
-          const end = skin === 'beltIn' ? belt.input : belt.exit;
+          const end = skin === 'beltIn' ? belt.input : side < 0 ? belt.exit : belt.sides[side];
+          const facing = side < 0 ? belt.facing : belt.sides[side].facing;
           const id = `${STORAGE_SKINS[skin].idPrefix}${originsBySkin[skin].length + 1}`;
           const cue = end.def.beltEnd!.cue;
           storage.push({
@@ -673,11 +679,12 @@ class LevelParser {
             x: end.x,
             z: end.z,
             w: 1,
-            access: skin === 'beltIn' ? { kind: 'front', facing: belt.facing } : { kind: 'belt', facing: belt.facing },
+            access: { kind: skin === 'beltIn' ? 'front' : 'belt', facing },
             columns: [[cue ? cueOfSlot(cue) : null]],
           });
           if (skin === 'beltIn') beltUnitIds[i].input = id;
-          else beltUnitIds[i].output = id;
+          else if (side < 0) beltUnitIds[i].output = id;
+          else beltUnitIds[i].sides[side] = id;
           const at = cellPos(end.x, end.z);
           const origin: UnitOrigin = { def: end.def, cell: at, columns: [at] };
           unitOrigins.push(origin);
@@ -812,6 +819,7 @@ class LevelParser {
       input: beltUnitIds[i].input,
       output: beltUnitIds[i].output,
       cells: belt.cells.map((c) => ({ x: c.x, z: c.z, piece: c.def.beltCell!.piece, height: FLOOR_BELT_LEVEL })),
+      ...(belt.sides.length > 0 ? { exits: belt.sides.map((side, k) => ({ unit: beltUnitIds[i].sides[k], cell: side.cell })) } : {}),
       ...(buttons[i] ? { button: buttons[i] } : {}),
     }));
     const raw = {
@@ -1031,7 +1039,7 @@ class LevelParser {
       def.unit = this.readTruck(toks);
       return;
     }
-    // A conveyor belt (docs/CONVEYOR.md): its input, its end exit («cinta final: pista») or one of its cells.
+    // A conveyor belt (docs/CONVEYOR.md): its input, its end exit («cinta final: pista»), a side exit («cinta salida: pista») or one of its cells.
     if (toks[0].kind === 'word' && BELT_HEADS.has(toks[0].key)) {
       this.readBelt(def, toks);
       return;
@@ -1256,9 +1264,10 @@ class LevelParser {
   /**
    * A conveyor belt's legend entry (docs/CONVEYOR.md): «cinta» or «cinta suelo | rampa | techo» (a belt cell: the floor
    * piece unless another is named; validateLevel builds only the floor one so far), «cinta entrada [(id)]» (its input,
-   * «libre»), «cinta final [(id)]: pista» (its end exit: «libre», a colour, a symbol or both, like a storage level) or
-   * «cinta botón [(id)]» (its button, H2: the id of its belt, which a level with one belt may leave out). The id names
-   * the belt; belts start empty («+ caja» never goes there). Side exits come later.
+   * «libre»), «cinta final [(id)]: pista» (its end exit: «libre», a colour, a symbol or both, like a storage level),
+   * «cinta salida [(id)]: pista» (a side exit, H3: a colour, a symbol or both, never «libre»; the id of its belt when it
+   * touches two) or «cinta botón [(id)]» (its button, H2: the id of its belt, which a level with one belt may leave out).
+   * An end's id names the belt; belts start empty («+ caja» never goes there).
    */
   private readBelt(def: Omit<LegendDef, 'char' | 'pos'>, toks: Tok[]): void {
     const [head, word] = toks;
@@ -1285,13 +1294,12 @@ class LevelParser {
       def.beltButton = button;
       return;
     }
-    if (word.key !== 'entrada' && word.key !== 'final') {
-      if (word.key === 'salida' || word.key === 'desvio')
-        this.fail(word.pos, 'las salidas laterales de la cinta llegan en el siguiente hito: por ahora una cinta va recta de su entrada a su salida final');
-      const options = ['entrada', 'final', 'botón', 'suelo', 'rampa', 'techo'];
+    const side = BELT_SIDE_WORDS.has(word.key);
+    if (word.key !== 'entrada' && word.key !== 'final' && !side) {
+      const options = ['entrada', 'final', 'salida', 'botón', 'suelo', 'rampa', 'techo'];
       this.fail(word.pos, `«${word.text}» no es una pieza de cinta: usa «cinta» para sus casillas y ${BELT_EXAMPLE} para sus extremos${suggest(word.text, options)}`);
     }
-    const role = word.key === 'entrada' ? 'entrada' : 'final';
+    const role = word.key === 'entrada' ? 'entrada' : side ? 'salida' : 'final';
     const end: BeltEndSpec = { role };
     let k = 2;
     if (toks[k]?.kind === 'id') {
@@ -1304,6 +1312,17 @@ class LevelParser {
         const t = toks[k];
         this.fail(t.pos, t.kind === ':' ? 'la entrada de la cinta no pide nada (es «libre»): se escribe «A = cinta entrada»' : `«${t.text}» sobra: la entrada se escribe «cinta entrada», con su id de cinta si quieres («cinta entrada (c2)»)`);
       }
+    } else if (role === 'salida') {
+      const needed = `una salida lateral lleva siempre su pista (color, símbolo o ambos): ${BELT_SIDE_EXAMPLE}`;
+      if (toks[k]?.kind !== ':') this.fail((toks[k] ?? toks[k - 1]).pos, `después de «cinta salida» van dos puntos y su pista: ${needed}`);
+      const cue = toks.slice(k + 1);
+      if (cue.length === 0) this.fail(toks[k].pos, `falta la pista: ${needed}`);
+      const extra = cue.find((t) => t.kind === '/' || t.kind === '|' || t.kind === ':');
+      if (extra) this.fail(extra.pos, extra.kind === ':' ? 'los dos puntos van una sola vez, tras «cinta salida»' : 'una salida lateral de la cinta pide una sola pista');
+      const plus = cue.find((t) => t.kind === '+');
+      if (plus) this.fail(plus.pos, 'la cinta empieza vacía: una caja llega a su salida lateral por la cinta, dejándola en su entrada');
+      end.cue = this.readSlot(cue, 'beltOut');
+      if (cueOfSlot(end.cue) === null) this.fail(cue[0].pos, `una salida lateral no puede ser «libre»: se quedaría con todas las cajas; ${needed}`);
     } else {
       if (toks[k]?.kind !== ':') this.fail((toks[k] ?? toks[k - 1]).pos, `después de «cinta final» van dos puntos y su pista: «B = cinta final: azul ●» (o «libre»)`);
       const cue = toks.slice(k + 1);
@@ -1321,8 +1340,8 @@ class LevelParser {
   /**
    * The conveyor belts on the map (docs/CONVEYOR.md): every connected group of one belt cell character is one belt's
    * run of cells, a straight line with its input («cinta entrada») just past one end and its end exit («cinta final»)
-   * just past the other, in line (nothing beside it for now: side exits come later); every input and end exit belongs
-   * to exactly one belt. Belts come in the order of their inputs (legend order, then reading order); a belt's id is the
+   * just past the other, in line; every input and end exit belongs to exactly one belt. Its side exits («cinta salida»,
+   * H3) stand beside its cells (readSideExits). Belts come in the order of their inputs (legend order, then reading order); a belt's id is the
    * one either end carries (both: the same), else c1, c2… in that order.
    */
   private readBelts(
@@ -1333,13 +1352,18 @@ class LevelParser {
     cellPos: (x: number, z: number) => Pos,
   ): BeltRead[] {
     type End = BeltRead['input'];
+    const sideEnds: End[] = [];
     const roleOf = (end: End) => (end.def.beltEnd!.role === 'entrada' ? 'entrada' : 'salida final');
     const ends = new Map<number, End>();
     for (const def of legendOrder) {
       if (!def.beltEnd) continue;
-      for (const c of [...(beltCells.get(def.char) ?? [])].sort((a, b) => a - b)) ends.set(c, { def, x: c % width, z: Math.floor(c / width) });
+      for (const c of [...(beltCells.get(def.char) ?? [])].sort((a, b) => a - b)) {
+        const end = { def, x: c % width, z: Math.floor(c / width) };
+        if (def.beltEnd.role === 'salida') sideEnds.push(end);
+        else ends.set(c, end);
+      }
     }
-    const found: Omit<BeltRead, 'id'>[] = [];
+    const found: Omit<BeltRead, 'id' | 'sides'>[] = [];
     const claimed = new Map<number, number>();
     for (const def of legendOrder) {
       const cells = def.beltCell ? beltCells.get(def.char) : undefined;
@@ -1374,7 +1398,7 @@ class LevelParser {
         if (inputs.length === 0) this.fail(start, `la cinta «${def.char}» que empieza aquí no tiene entrada: pon una «cinta entrada» pegada a uno de sus extremos, en línea (${BELT_EXAMPLE})`);
         if (inputs.length > 1) this.fail(start, `la cinta «${def.char}» que empieza aquí toca ${inputs.length} entradas: lleva una sola, pegada a uno de sus extremos`);
         if (exits.length === 0) this.fail(start, `la cinta «${def.char}» que empieza aquí no tiene salida final: pon una «cinta final: pista» pegada a su otro extremo, en línea (${BELT_EXAMPLE})`);
-        if (exits.length > 1) this.fail(start, `la cinta «${def.char}» que empieza aquí toca ${exits.length} salidas finales: lleva una sola, pegada a su otro extremo (las salidas laterales llegan más adelante)`);
+        if (exits.length > 1) this.fail(start, `la cinta «${def.char}» que empieza aquí toca ${exits.length} salidas finales: lleva una sola, pegada a su otro extremo (a un lado de la cinta van salidas laterales, p. ej. ${BELT_SIDE_EXAMPLE})`);
         const [input] = inputs;
         const [exit] = exits;
         // From the input into the run: every belt cell one after another, then the end exit, all in one line.
@@ -1388,7 +1412,7 @@ class LevelParser {
         const ex = fx + group.length * dx;
         const ez = fz + group.length * dz;
         if (exit.end.x !== ex || exit.end.z !== ez)
-          this.fail(cellPos(exit.end.x, exit.end.z), `esta salida final de cinta va en línea con su cinta, pegada a su otro extremo (no a un lado): entrada, cinta y salida final, en una sola línea recta`);
+          this.fail(cellPos(exit.end.x, exit.end.z), `esta salida final de cinta va en línea con su cinta, pegada a su otro extremo (no a un lado: ahí van salidas laterales, p. ej. ${BELT_SIDE_EXAMPLE}): entrada, cinta y salida final, en una sola línea recta`);
         for (const t of [input, exit]) {
           if (claimed.has(t.index)) this.fail(cellPos(t.end.x, t.end.z), `esta ${roleOf(t.end)} toca dos cintas: cada cinta lleva su propia entrada y su propia salida final`);
           claimed.set(t.index, found.length);
@@ -1407,7 +1431,7 @@ class LevelParser {
     // An id on a character used by several belts names none of them.
     for (const def of legendOrder) {
       const end = def.beltEnd;
-      if (!end?.id) continue;
+      if (!end?.id || end.role === 'salida') continue;
       const n = found.filter((b) => b.input.def === def || b.exit.def === def).length;
       if (n > 1) this.fail(end.idPos ?? def.pos, `«${def.char}» lleva un id de cinta y está en ${n} cintas: un id solo puede ir en una`);
     }
@@ -1416,7 +1440,7 @@ class LevelParser {
       const f = belt.exit.def.beltEnd!;
       if (a.id !== undefined && f.id !== undefined && a.id !== f.id)
         this.fail(f.idPos ?? belt.exit.def.pos, `la entrada y la salida final de una cinta llevan el mismo id: aquí «${f.id}» y en su entrada «${a.id}» (basta con ponerlo en una)`);
-      return { id: a.id ?? f.id ?? `c${i + 1}`, ...belt };
+      return { id: a.id ?? f.id ?? `c${i + 1}`, ...belt, sides: [] };
     });
     read.forEach((belt, i) => {
       const j = read.findIndex((other) => other.id === belt.id);
@@ -1425,7 +1449,41 @@ class LevelParser {
       const def = named.input.def.beltEnd!.id === belt.id ? named.input.def : named.exit.def;
       this.fail(def.beltEnd!.idPos ?? def.pos, `id de cinta repetido «${belt.id}»: lo lleva otra cinta (los ids de cinta sin paréntesis son c1, c2… por orden de sus entradas)`);
     });
+    this.readSideExits(sideEnds, read, cellPos);
     return read;
+  }
+
+  /**
+   * The side exits on the map (docs/CONVEYOR.md H3), into their belts (`sides`, in belt order): each beside a cell of its
+   * belt, the one it touches, or, touching two, the one its id names («cinta salida (c2): azul»); one per belt cell.
+   */
+  private readSideExits(ends: readonly BeltRead['input'][], belts: readonly BeltRead[], cellPos: (x: number, z: number) => Pos): void {
+    for (const end of ends) {
+      const spec = end.def.beltEnd!;
+      const here = cellPos(end.x, end.z);
+      const cellIn = (belt: BeltRead) => belt.cells.findIndex((c) => Math.abs(c.x - end.x) + Math.abs(c.z - end.z) === 1);
+      const touching = belts.filter((belt) => cellIn(belt) >= 0);
+      if (touching.length === 0)
+        this.fail(here, `esta salida lateral de cinta («${end.def.char}») no toca el lado de ninguna cinta: va pegada a un lado de una casilla «cinta» (no de su entrada ni de su salida final)`);
+      const ids = touching.map((belt) => `«${belt.id}»`).join(' y ');
+      if (spec.id === undefined && touching.length > 1)
+        this.fail(here, `esta salida lateral («${end.def.char}») toca ${touching.length} cintas (${ids}): di de cuál es con su id, p. ej. «${end.def.char} = cinta salida (${touching[0].id}): …»`);
+      const belt = spec.id === undefined ? touching[0] : touching.find((b) => b.id === spec.id);
+      if (!belt)
+        this.fail(
+          spec.idPos ?? end.def.pos,
+          belts.some((b) => b.id === spec.id)
+            ? `la salida lateral «${end.def.char}» es de la cinta «${spec.id}» y no la toca (toca ${ids}): ponla pegada a un lado de su cinta`
+            : `ninguna cinta lleva el id «${spec.id}»: la salida lateral lleva el id de la cinta que toca (aquí ${ids})`,
+        );
+      const cell = cellIn(belt);
+      const { x, z } = belt.cells[cell];
+      const other = belt.sides.find((side) => side.cell === cell);
+      if (other)
+        this.fail(here, `la casilla ${x},${z} de la cinta ya tiene una salida lateral enfrente (en la ${other.x},${other.z}): una por casilla de cinta, o no se sabría cuál va antes; ponla en otra casilla`);
+      belt.sides.push({ ...end, cell, facing: FACINGS.find((f) => end.x + FACING_X[f] === x && end.z + FACING_Z[f] === z)! });
+    }
+    for (const belt of belts) belt.sides.sort((a, b) => a.cell - b.cell);
   }
 
   /**
@@ -1714,16 +1772,22 @@ interface BeltRead {
   input: { def: LegendDef; x: number; z: number };
   exit: { def: LegendDef; x: number; z: number };
   cells: { x: number; z: number; def: LegendDef }[];
+  /** Its side exits (H3) in belt order: the belt cell each one opens onto (its index) and the side it lies on. */
+  sides: { def: LegendDef; x: number; z: number; cell: number; facing: Facing }[];
   /** The side both ends are worked from: away from the belt (the input's front, the end exit's feeding side). */
   facing: Facing;
 }
 
-/** The belts by their end exits (indices into `belts`): legend order of the exit's character, then reading order. */
-function beltExitOrder(belts: readonly BeltRead[], legendOrder: readonly LegendDef[]): number[] {
+/**
+ * The belts' exits (the belt's index in `belts` and its side exit's in `sides`, −1 = its end exit): legend order of the
+ * exit's character, then reading order.
+ */
+function beltExitOrder(belts: readonly BeltRead[], legendOrder: readonly LegendDef[]): { belt: number; side: number }[] {
   const legendIndex = new Map(legendOrder.map((def, i) => [def, i]));
   return belts
-    .map((_, i) => i)
-    .sort((a, b) => legendIndex.get(belts[a].exit.def)! - legendIndex.get(belts[b].exit.def)! || belts[a].exit.z - belts[b].exit.z || belts[a].exit.x - belts[b].exit.x);
+    .flatMap((belt, i) => [belt.exit, ...belt.sides].map((end, k) => ({ belt: i, side: k - 1, end })))
+    .sort((a, b) => legendIndex.get(a.end.def)! - legendIndex.get(b.end.def)! || a.end.z - b.end.z || a.end.x - b.end.x)
+    .map(({ belt, side }) => ({ belt, side }));
 }
 
 interface ValidationContext {
@@ -1944,13 +2008,13 @@ function explainValidation(message: string, ctx: ValidationContext): { pos: Pos;
   if ((m = /^a level with storage needs one box per target \((\d+) boxes, (\d+) zones, (\d+) slots with a cue, (\d+) truck levels, (\d+) belt exits with a cue\)/.exec(message)))
     return {
       pos: ctx.title,
-      reason: `cada zona, cada hueco o nivel de camión con pista y cada salida final de cinta con pista lleva una caja: hay ${m[1]} cajas para ${m[2]} zonas, ${m[3]} huecos con pista, ${m[4]} niveles de camión con pista y ${m[5]} salidas de cinta con pista (lo «libre» no cuenta)`,
+      reason: `cada zona, cada hueco o nivel de camión con pista y cada salida de cinta con pista lleva una caja: hay ${m[1]} cajas para ${m[2]} zonas, ${m[3]} huecos con pista, ${m[4]} niveles de camión con pista y ${m[5]} salidas de cinta con pista (lo «libre» no cuenta)`,
     };
   if ((m = /^more than one complete assignment: beltExits\[(\d+)\]\.columns\[0\]\[0\] may take (\S+) or (\S+)/.exec(message))) {
     const exit = ctx.units.beltOut[Number(m[1])];
     return {
       pos: exit?.cell ?? ctx.title,
-      reason: `hay más de un reparto: la salida final de cinta «${exit?.def.char ?? '?'}» puede llevar la caja ${kindText(m[2])} o la ${kindText(m[3])}; cada caja tiene un único sitio: afina las pistas (color, símbolo o ambos) hasta que solo quede un reparto`,
+      reason: `hay más de un reparto: la salida ${exit?.def.beltEnd?.role === 'salida' ? 'lateral' : 'final'} de cinta «${exit?.def.char ?? '?'}» puede llevar la caja ${kindText(m[2])} o la ${kindText(m[3])}; cada caja tiene un único sitio: afina las pistas (color, símbolo o ambos) hasta que solo quede un reparto`,
     };
   }
   if (/^level starts already solved/.test(message)) return { pos: ctx.title, reason: 'el nivel empieza ya resuelto: todas las zonas tienen lo que piden' };
@@ -2012,12 +2076,18 @@ function cueText(cue: ZoneCriteria | null): string {
 }
 
 /**
- * A conveyor belt's input or end exit entry (docs/CONVEYOR.md): «cinta entrada» (with its belt's id when it is not the
- * generated one) or «cinta final: pista».
+ * A conveyor belt's input or exit entry (docs/CONVEYOR.md): «cinta entrada» (with its belt's id when it is not the
+ * generated one), «cinta final: pista» or «cinta salida: pista» (H3; with its belt's id when it touches another one too).
  */
 function beltEndText(unit: LevelStorage, level: Pick<LevelData, 'conveyors'>): string {
-  if (unit.skin === 'beltOut') return `cinta final: ${cueText(unit.columns[0]?.[0] ?? null)}`;
   const index = conveyorOfUnit(level, unit.id);
+  if (unit.skin === 'beltOut') {
+    const cue = cueText(unit.columns[0]?.[0] ?? null);
+    const belt = conveyorsOf(level)[index];
+    if (!belt || !isSideExit(belt, unit.id)) return `cinta final: ${cue}`;
+    const touched = conveyorsOf(level).filter((c) => c.cells.some((cell) => Math.abs(cell.x - unit.x) + Math.abs(cell.z - unit.z) === 1));
+    return `cinta salida${touched.length > 1 ? ` (${belt.id})` : ''}: ${cue}`;
+  }
   const id = conveyorsOf(level)[index]?.id;
   return `cinta entrada${id === undefined || id === `c${index + 1}` ? '' : ` (${id})`}`;
 }
@@ -2289,7 +2359,7 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
   const inSkin = Object.fromEntries(STORAGE_SKIN_ORDER.map((skin) => [skin, 0])) as Record<StorageSkin, number>;
   units.forEach((unit, u) => {
     const generated = `${STORAGE_SKINS[unit.skin].idPrefix}${++inSkin[unit.skin]}`;
-    // A belt's input or end exit (docs/CONVEYOR.md): its own entry; belts start empty and their unit ids are generated.
+    // A belt's input or exit (docs/CONVEYOR.md): its own entry; belts start empty and their unit ids are generated.
     if (unit.skin === 'beltIn' || unit.skin === 'beltOut') {
       entries.push({ char: unitChars[u], text: beltEndText(unit, level), group: 'cinta' });
       return;

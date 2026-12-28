@@ -205,9 +205,9 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   the door), so a truck is reached only head-on from the row behind its door. A player's crooked entry (≥ 10°, past
   the heading assist) can still wedge with the load in the door (docs/DOCKS.md «Barandillas»: pending design decision;
   `GameState.docksDriving.test.ts` measures it).
-- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b done: a straight floor belt, a table at level
-  1 on a closed base, and its button, a pad on the floor; only the «Benchmark» has one): `LevelData.conveyors?:
-  LevelConveyor[]` (`{ id, input, output, cells, button? }`,
+- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b + H2c + H3 done: a straight floor belt, a table at level
+  1 on a closed base, its side exits and its button, a pad on the floor; only the «Benchmark» has one): `LevelData.conveyors?:
+  LevelConveyor[]` (`{ id, input, output, cells, exits?, button? }`,
   each cell `{ x, z, piece, height }` with pieces `suelo` / `rampa` / `techo`, only `suelo` built so far, at height 1:
   `core/conveyors` `FLOOR_BELT_LEVEL`) links two storage units standing on it, at its height (`LevelStorage.baseLevel`
   = 1, filled by validateLevel: docs/STORAGE.md «Nivel base»; their slots `e1:0:1` / `s1:0:1`): its input (skin
@@ -215,10 +215,13 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   raised with F outside it; at level 0 the load and the empty tines meet the table's face, and with the tines or the
   load in, F / V do nothing until the rig backs out) and its end exit (skin `beltOut`, access `belt`: never
   engaged, `STORAGE_ACCESS.belt.engages` false, its slot sealed for good). Belt cells and both ends are statics.
-  `logic/conveyor.ts` `ConveyorSystem` (run from `GameState.update`): a box set down on an input whose end exit is free
+  Side exits (H3, `exits`: `{ unit, cell }` in belt order) are more `beltOut` units beside a belt cell, always with a cue;
+  `core/conveyors` `beltRoute` (shared by logic, solver and autopilot) sends a box to the first free one whose cue fits
+  it, else to the end exit, settled at the drop; it turns off round `CONVEYOR.turnRadius` (`beltDiverted`).
+  `logic/conveyor.ts` `ConveyorSystem` (run from `GameState.update`): a box set down on an input with a route
   settles (`CONVEYOR.settleSec`), rides along a closed-form eased curve (deterministic at any frame rate) and lands in
-  the end exit (`beltStarted`, `beltDelivered` with `correct` / `wrongTarget`); one box at a time (the input's slot
-  sealed meanwhile, `LevelGrid.seal`); with the end exit full the box stays on the input, pickable (`beltBlocked`).
+  that exit (`beltStarted`, `beltDelivered` with `correct` / `wrongTarget`); one box at a time (the input's slot
+  sealed meanwhile, `LevelGrid.seal`); with no route the box stays on the input, pickable (`beltBlocked`).
   State: `GameSnapshot.conveyors` (`ConveyorState { id, phase, boxId, progress, running, direction, travel, presses,
   accepted }`). The drop counts as the move; the ride counts none. **Its button** (H2; H2b: a pad on the floor;
   `LevelConveyor.button`: a floor cell of its own beside the input, never a static, driven onto from a free floor side,
@@ -479,7 +482,8 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   U-turn, turned with the belt, a child of the pad); `views/ConveyorView` `BeltButton` follows `ConveyorState.presses` /
   `accepted` and `hint.button` (a slight glow while the forklift stands on it; an accepted press glows it and sinks it a
   little into the floor; a refused one only flashes it, muted; `BUTTON_FEEL`), and the stripes slide back while
-  `travel` decreases. Sounds: `beltDrop`
+  `travel` decreases. A side exit is a tray of the same table (`BeltPlacement.trays`): the band's rail opens along its cell and
+  its deck reaches the band. Sounds: `beltDivert`, `beltDrop`
   (also on `beltReturned`), `beltHum` (the whole run, either way), `beltLand`, `buttonClick` / `buttonRefused` (on
   `beltButton`). The control hint reads «Espacio recoger / dejar / pulsar» only in a level with a button
   (`UIState.beltButton`).

@@ -26,7 +26,8 @@
  * belt's units (`baseLevel`, on its table) and the F / V presses at a belt's input (`forkStepsAt.beltIn`); since H2, a
  * belt's button (` · botón x,z` on its belt's line), the autopilot's presses of it (`buttonPresses`, levels with a
  * button only) and every box it brought back (`box end exit → input`, flagged ` (botón)`). A level without belts writes
- * none of these keys, so its sections stay as they were.
+ * none of these keys, so its sections stay as they were. Since H3, a belt's side exits (` · salida s2 (x,z) en x,z` on
+ * its belt's line, the belt cell it stands beside; none, nothing), its deliveries in the logs like the end exit's.
  *
  * Regenerate (only for a deliberate rule change, as phase 6 did; never by hand):
  *   TORO_CARACTERIZAR=1 npx vitest run src/integration/storageCharacterization.test.ts -u
@@ -36,7 +37,7 @@
  */
 import type { BoxState, LevelData, StorageAccess, StorageSkin, ZoneCriteria } from '../core/types';
 import { STORAGE_SKINS, hasStorage, storageOf, storageSlotsOf } from '../core/storage';
-import { conveyorsOf, hasBeltButtons, hasConveyors } from '../core/conveyors';
+import { conveyorsOf, hasBeltButtons, hasConveyors, sideExitsOf } from '../core/conveyors';
 import { assignmentsOf, levelDestinies, sortableOf, targetsOf, usesSymbols, zoneMatchKinds, type Sortable } from '../core/sorting';
 import { parseLevel } from '../data/asciiLevel';
 import { BENCHMARK_ID, getSpecialLevel } from '../data/levels';
@@ -101,7 +102,7 @@ export interface LevelCharacterization {
   storage: { units: StorageUnitView[]; boxes: string[]; slots: string[]; conveyors?: string[] };
   targets: {
     rules: { targetRules: boolean; symbols: boolean; forkRow: boolean };
-    /** `beltExits`: the belts' end exits with a cue (levels with belts only). */
+    /** `beltExits`: the belts' exits with a cue, end and side (levels with belts only). */
     counts: { zones: number; slots: number; truckLevels: number; beltExits?: number; assignments: number };
     /** `id cue → destined kind (chime timbre)`, in targetsOf order: zones, cued rack slots, truck levels. */
     destinies: string[];
@@ -188,7 +189,7 @@ export function storageSection(level: LevelData): LevelCharacterization['storage
   });
   const slots = storageSlots.map((s) => `${s.id} cell ${cellText(s.cell)} front ${cellText(s.front)} ${s.facing} · ${cueText(s.cue)}`);
   if (!hasConveyors(level)) return { units, boxes, slots };
-  // Each belt: its input, its cells in order, its end exit, and the piece and height of every cell; its button (H2).
+  // Each belt: its input, its cells in order, its end exit, and the piece and height of every cell; its side exits (H3); its button (H2).
   const unitCell = (id: string) => {
     const unit = storageOf(level).find((u) => u.id === id);
     return unit ? `(${cellText(unit)})` : '(?)';
@@ -196,6 +197,9 @@ export function storageSection(level: LevelData): LevelCharacterization['storage
   const conveyors = conveyorsOf(level).map(
     (belt) =>
       `${belt.id} ${belt.input} ${unitCell(belt.input)} → ${belt.cells.map(cellText).join(' ')} → ${belt.output} ${unitCell(belt.output)} · ${belt.cells.map((c) => `${c.piece}@${c.height}`).join(' ')}` +
+      sideExitsOf(belt)
+        .map((exit) => ` · salida ${exit.unit} ${unitCell(exit.unit)} en ${cellText(belt.cells[exit.cell])}`)
+        .join('') +
       (belt.button ? ` · botón ${cellText(belt.button)}` : ''),
   );
   return { units, boxes, slots, conveyors };

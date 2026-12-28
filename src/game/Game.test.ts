@@ -816,7 +816,8 @@ describe('Game without WebGL', () => {
 
 describe('Game: sorting by symbol', () => {
   it('tells audio how the zone of each drop matches (color bell, symbol wood, exact both)', () => {
-    // No shipped level sorts by symbol today (levels 4–24 are being redone): the Benchmark's floor zones do.
+    // No shipped level sorts by symbol today (levels 4–24 are being redone): the Benchmark's floor zones do; its one
+    // target by colour alone on the way in is its belt's side exit (docs/CONVEYOR.md H3).
     const handle = vi.spyOn(fakes.FakeAudio.prototype, 'handleEvent');
     const { game } = setup();
     game.toggleTestMode();
@@ -836,7 +837,8 @@ describe('Game: sorting by symbol', () => {
       total: 4,
     });
     handle.mockClear();
-    emit(dropOn(zone('coral', undefined)), dropOn(zone(undefined, 'triangle')), dropOn(zone('blue', 'square')), dropOn(null));
+    const side = benchmark.conveyors![0].exits![0].unit;
+    emit({ type: 'beltDelivered', conveyorId: 'c1', boxId: 'b1', slotId: `${side}:0:1`, skin: 'beltOut', correct: true, recipeLength: 1, satisfiedCount: 1, total: 4 }, dropOn(zone(undefined, 'triangle')), dropOn(zone('blue', 'square')), dropOn(null));
     expect(handle.mock.calls.map((c) => (c as unknown[])[1])).toEqual(['color', 'symbol', 'exact', 'color']);
     // Classic levels ring the bell, as before.
     game.start(0);

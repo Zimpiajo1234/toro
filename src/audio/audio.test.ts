@@ -20,6 +20,7 @@ import { beepFrequency } from './beeper';
 import {
   BEAM_LOWPASS_HZ,
   BEAM_MODES,
+  BELT_DIVERT,
   BELT_HUM_HZ,
   BELT_HUM_LEVEL,
   BELT_HUM_LOWPASS_HZ,
@@ -441,6 +442,25 @@ describe('SfxPlayer', () => {
     destined.sfx.beltLand(1, 79, false, 'symbol');
     expect(wood.mock.calls.map((c) => [c[0], c[1] > 1.03])).toEqual([[79, true]]);
     expect(bell).not.toHaveBeenCalled();
+  });
+
+  it('a belt turning a box off into a side exit (H3): a soft wooden «clac», no sub, nothing bright, softer than the landing after it', () => {
+    const divert = setup();
+    divert.sfx.beltDivert(1);
+    const bell = vi.spyOn(BellInstrument.prototype, 'strike');
+    const wood = vi.spyOn(WoodInstrument.prototype, 'strike');
+    const band = divert.ctx.ofKind(FakeBiquad).filter((b) => b.type === 'bandpass');
+    expect(band).toHaveLength(1);
+    expect(band[0].frequency.value).toBeLessThan(1400);
+    const tones = divert.ctx.ofKind(FakeOscillator);
+    expect(tones.map((o) => o.type)).toEqual(['sine']);
+    expect(tones[0].frequency.value).toBeGreaterThan(160);
+    const land = setup();
+    land.sfx.beltLand(1, null);
+    expect(sum(peaksOf(divert.ctx))).toBeLessThan(sum(peaksOf(land.ctx)));
+    expect(Math.max(...peaksOf(divert.ctx))).toBeLessThan(BELT_DIVERT.level * 1.2);
+    expect(bell).not.toHaveBeenCalled();
+    expect(wood).not.toHaveBeenCalled();
   });
 
   it('a belt\'s button (H2, a pad since H2b): a soft mechanical click, the pad down then back up; refused, a duller click and a short muted «no»', () => {
@@ -1089,6 +1109,27 @@ describe('AudioEngine lifecycle (fake Web Audio)', () => {
       const pickup = vi.spyOn(SfxPlayer.prototype, 'pickup');
       engine.handleEvent({ type: 'boxPicked', boxId: 'b2', fromZoneId: null, level: 1, fromSlotId: 'e1:0:1', skin: 'beltIn' });
       expect(pickup.mock.calls).toEqual([[ctx.currentTime, 1]]);
+      expect(warn).not.toHaveBeenCalled();
+      engine.dispose();
+    });
+
+    it('a side exit (H3): one «clac» as the box turns off, then the end exit\'s landing: knock and chime, or the soft «no»', async () => {
+      const { engine, ctx, warn } = await live();
+      const divert = vi.spyOn(SfxPlayer.prototype, 'beltDivert');
+      const land = vi.spyOn(SfxPlayer.prototype, 'beltLand');
+      const buzz = vi.spyOn(SfxPlayer.prototype, 'wrongBuzz');
+      engine.handleEvent({ type: 'beltDiverted', conveyorId: 'c1', boxId: 'b1', slotId: 's2:0:1' });
+      expect(divert.mock.calls).toEqual([[ctx.currentTime]]);
+      expect(land).not.toHaveBeenCalled();
+      const delivered = { type: 'beltDelivered', conveyorId: 'c1', boxId: 'b1', slotId: 's2:0:1', skin: 'beltOut', correct: true, recipeLength: 1, satisfiedCount: 1, total: 2 } as const;
+      engine.handleEvent(delivered, 'color');
+      engine.handleEvent({ ...delivered, correct: false, wrongTarget: true });
+      expect(land.mock.calls).toEqual([
+        [ctx.currentTime, expect.any(Number), false, 'color'],
+        [ctx.currentTime, null, false, 'color'],
+      ]);
+      expect(buzz).toHaveBeenCalledTimes(1);
+      expect(divert).toHaveBeenCalledTimes(1);
       expect(warn).not.toHaveBeenCalled();
       engine.dispose();
     });

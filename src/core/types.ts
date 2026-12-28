@@ -160,7 +160,8 @@ export const TRUCK_FACING: Readonly<Record<WallSide, Facing>> = { north: 'south'
  * The skin of a storage unit (docs/STORAGE.md «Modelo»): its drawing plus the few properties its row of core/storage
  * `STORAGE_SKINS` declares (support, heights, columns, access, id prefix, map letters, fill, sound). The logic is one.
  * A conveyor belt (docs/CONVEYOR.md) brings two: `beltIn`, its input (loaded from its front like a rack slot), and
- * `beltOut`, its end exit (filled by the belt only); they share one drawing (render/storage/conveyor).
+ * `beltOut`, its exits (filled by the belt only): its end exit and, since H3, its side ones; they share one drawing
+ * (render/storage/conveyor).
  */
 export type StorageSkin = 'rack' | 'truck' | 'beltIn' | 'beltOut';
 
@@ -253,12 +254,24 @@ export interface ConveyorCell {
 }
 
 /**
+ * A side exit of a belt (docs/CONVEYOR.md H3): a storage unit of skin `beltOut` like the end exit (1×1, access `belt`,
+ * always with a cue), beside one of the belt's cells, at that cell's height.
+ */
+export interface ConveyorExit {
+  /** Its unit, by id (level.storage). */
+  unit: string;
+  /** The belt cell it opens onto: its index in `LevelConveyor.cells` (validateLevel works it out from the map). */
+  cell: number;
+}
+
+/**
  * A conveyor belt (docs/CONVEYOR.md): a straight run of belt cells from its input, a storage unit of skin `beltIn`
  * (a 1×1 «libre» unit loaded from its front, the side away from the belt, at the belt's height: a rack's level-1 slot
  * for a floor belt), to its end exit, a unit of skin `beltOut` (a 1×1 unit with a cue or «libre», access `belt`: only
- * the belt fills it), at the belt's height too. A box set down on the input rides the belt into the end exit. Its
- * button (H2), if it has one, runs it in reverse: the last box that reached its exit without being locked there comes
- * back to its input.
+ * the belt fills it), at the belt's height too. A box set down on the input rides the belt into its first free side exit
+ * (H3) whose cue fits it, in belt order, or else into the end exit (core/conveyors `beltRoute`). Its button (H2), if it
+ * has one, runs it in reverse: the last box that reached one of its exits without being locked there comes back to its
+ * input.
  */
 export interface LevelConveyor {
   /** c1, c2… in the order of the inputs (generated), or the belt's own. */
@@ -268,6 +281,8 @@ export interface LevelConveyor {
   output: string;
   /** Its belt cells in order, from the one next to the input to the one next to the end exit (at least one). */
   cells: ConveyorCell[];
+  /** Its side exits (H3) in belt order, at most one per belt cell. Omitted = none. */
+  exits?: ConveyorExit[];
   /**
    * Its button (docs/CONVEYOR.md, H2 / H2b): a map cell of its own, a pad on the floor in the belt's identity colour
    * with a back arrow on it. Floor the forklift drives onto (never an obstacle) where no box ever rests; standing on it
@@ -541,7 +556,12 @@ export interface ConveyorState {
    */
   boxId: string | null;
   /**
-   * 0‥1: where the box is along its path while running (0 = the input's centre, 1 = the end exit's), from 0 up going
+   * The exit slot that box rides to, or comes back from (H3: its route, chosen as it is set down on the input); absent
+   * while `boxId` is null.
+   */
+  exitSlotId?: string;
+  /**
+   * 0‥1: where the box is along its route while running (0 = the input's centre, 1 = its exit's), from 0 up going
    * forward, from 1 down going back; 0 otherwise.
    */
   progress: number;
@@ -723,10 +743,15 @@ export type GameEvent =
    */
   | { type: 'beltStarted'; conveyorId: string; boxId: string; runSec: number; rampSec: number; reverse?: boolean }
   /**
-   * The box reached the belt's end exit and rests in its slot (`slotId`, of a unit of skin `skin`): no box move (the
-   * move counter counted the drop on the input). `correct` = that slot is now satisfied (its destined box, which locks
-   * there); `wrongTarget` = a slot with a cue it does not satisfy (the soft buzz; absent otherwise, e.g. a «libre» end
-   * exit). The counts are as in boxDropped.
+   * The box riding belt `conveyorId` starts turning off it into its side exit (H3: `slotId`), once per forward ride (a
+   * box its button brings back makes none): the audio's soft «clac».
+   */
+  | { type: 'beltDiverted'; conveyorId: string; boxId: string; slotId: string }
+  /**
+   * The box reached its exit, the belt's end one or a side one (H3), and rests in its slot (`slotId`, of a unit of skin
+   * `skin`): no box move (the move counter counted the drop on the input). `correct` = that slot is now satisfied (its
+   * destined box, which locks there); `wrongTarget` = a slot with a cue it does not satisfy (the soft buzz; absent
+   * otherwise, e.g. a «libre» end exit). The counts are as in boxDropped.
    */
   | {
       type: 'beltDelivered';
@@ -735,15 +760,16 @@ export type GameEvent =
       slotId: string;
       skin: StorageSkin;
       correct: boolean;
-      /** 1 for an end exit with a cue, 0 for a «libre» one. */
+      /** 1 for an exit with a cue, 0 for a «libre» one. */
       recipeLength: number;
       satisfiedCount: number;
       total: number;
       wrongTarget?: boolean;
     }
   /**
-   * A box was set down on the input of belt `conveyorId` while its end exit is full: it stays there (pickable again) and
-   * the soft wrong-target buzz says so (after its boxDropped, in the same frame). Nothing visual.
+   * A box was set down on the input of belt `conveyorId` with no route (its end exit full, and no free side exit whose cue
+   * fits it: core/conveyors beltRoute): it stays there (pickable again) and the soft wrong-target buzz says so (after
+   * its boxDropped, in the same frame). Nothing visual.
    */
   | { type: 'beltBlocked'; conveyorId: string; boxId: string }
   /**

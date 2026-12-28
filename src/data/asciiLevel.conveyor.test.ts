@@ -209,9 +209,7 @@ describe('belt grammar errors (Spanish, file:line:column)', () => {
     expectError(legend(loaded), LEGEND, columnOf(loaded, '+'), /^la cinta empieza vacía/);
   });
 
-  it('parts not built yet: side exits come later; an unknown word suggests the closest', () => {
-    const side = 'A = cinta entrada   B = cinta final: azul   ~ = cinta   S = cinta salida';
-    expectError(legend(side), LEGEND, columnOf(side, 'salida'), /^las salidas laterales de la cinta llegan en el siguiente hito/);
+  it('an unknown word suggests the closest', () => {
     const typo = 'A = cinta entrada   B = cinta final: azul   ~ = cinta rampaa';
     expectError(legend(typo), LEGEND, columnOf(typo, 'rampaa'), /^«rampaa» no es una pieza de cinta: .*rampa/);
     const button = 'A = cinta entrada   B = cinta final: azul   ~ = cinta   K = cinta botom';
@@ -304,6 +302,131 @@ describe('a belt\'s button in the .level format (H2)', () => {
     // On A's front cell, where the forklift stands to load A.
     const front = [...BASE.slice(0, 8), '3 o..^.b.', '', ...BASE.slice(10, 12), 'A = cinta entrada        B = cinta final: azul    ~ = cinta    o = cinta botón'];
     expectInvalid(front, ...at(0, 3), /^el botón de la cinta no va en la casilla desde la que se carga una unidad .*sobre el botón Espacio lo pulsa/);
+  });
+});
+
+/**
+ * A belt with two cells and two side exits (H3), one on each side: first, from A, E (3,2), «■», then G (1,1), «azul»,
+ * though the map reads G first.
+ */
+const SIDES = [
+  '# 3 · Una cinta con salidas',
+  'id: con-salidas',
+  'limit: 1',
+  '',
+  '  0123456',
+  '0 ..B....',
+  '1 .G~..1.',
+  '2 ..~E...',
+  '3 ..A...d',
+  '4 a..^b.c',
+  '',
+  '1 = zona menta',
+  'a = caja azul ●          b = caja menta ▲         c = caja azul ■          d = caja coral ◆',
+  'A = cinta entrada        B = cinta final: coral    E = cinta salida: ■      G = cinta salida: azul',
+  '~ = cinta',
+];
+
+describe('side exits in the .level format (H3)', () => {
+  const swap = (line: number, content: string) => replace(SIDES, line, content);
+  const ends = SIDES[13];
+  const legendOf = (content: string) => swap(14, content);
+
+  it('reads «cinta salida: pista» beside a belt cell: a beltOut unit facing it, in belt order whatever the map says', () => {
+    const level = parseLevel(text(SIDES), 'x.level').level;
+    expect(conveyorsOf(level)).toStrictEqual([
+      {
+        id: 'c1',
+        input: 'e1',
+        output: 's1',
+        cells: [
+          { x: 2, z: 2, piece: 'suelo', height: 1 },
+          { x: 2, z: 1, piece: 'suelo', height: 1 },
+        ],
+        exits: [
+          { unit: 's2', cell: 0 },
+          { unit: 's3', cell: 1 },
+        ],
+      },
+    ]);
+    expect(storageOf(level).slice(1)).toStrictEqual([
+      { id: 's1', skin: 'beltOut', x: 2, z: 0, w: 1, access: { kind: 'belt', facing: 'south' }, columns: [[{ color: 'coral' }]], baseLevel: 1 },
+      { id: 's2', skin: 'beltOut', x: 3, z: 2, w: 1, access: { kind: 'belt', facing: 'west' }, columns: [[{ symbol: 'square' }]], baseLevel: 1 },
+      { id: 's3', skin: 'beltOut', x: 1, z: 1, w: 1, access: { kind: 'belt', facing: 'east' }, columns: [[{ color: 'blue' }]], baseLevel: 1 },
+    ]);
+  });
+
+  it('round trip and canonical form: the exits take the end exit\'s letters, in legend order; «desvío» and «exit» are aliases', () => {
+    const level = parseLevel(text(SIDES), 'x.level').level;
+    const written = renderLevel(level);
+    expect(written).toMatch(/\nA = cinta entrada +B = cinta final: coral +E = cinta salida: ■ +G = cinta salida: azul\n~ = cinta\n$/);
+    expect(parseLevel(written).level).toStrictEqual(level);
+    expect(formatLevel(written)).toBe(written);
+    // Any character; a legend that lists a side exit before the end one gives it the first id, and keeps it.
+    const other = [...SIDES.slice(0, 6), '1 .2~..1.', '2 ..~3...', ...SIDES.slice(8, 13), 'A = belt entrada   3 = cinta desvío: ■   B = belt final: coral   2 = belt exit: azul   ~ = belt'];
+    const swapped = parseLevel(text(other), 'x.level').level;
+    expect(conveyorsOf(swapped)[0]).toMatchObject({ output: 's2', exits: [{ unit: 's1', cell: 0 }, { unit: 's3', cell: 1 }] });
+    expect(parseLevel(renderLevel(swapped)).level).toStrictEqual(swapped);
+  });
+
+  it('always a cue, after a colon, one, never «libre»; the belt starts empty', () => {
+    const e = 'E = cinta salida: ■';
+    const pos = (line: string, part: string) => columnOf(line, part, line.indexOf('E = '));
+    const bare = ends.replace(e, 'E = cinta salida');
+    expectError(legendOf(bare), 14, pos(bare, 'salida'), /^después de «cinta salida» van dos puntos y su pista: una salida lateral lleva siempre su pista/);
+    const empty = ends.replace(e, 'E = cinta salida:');
+    expectError(legendOf(empty), 14, pos(empty, ':'), /^falta la pista: una salida lateral lleva siempre su pista/);
+    const free = ends.replace(e, 'E = cinta salida: libre');
+    expectError(legendOf(free), 14, pos(free, 'libre'), /^una salida lateral no puede ser «libre»: se quedaría con todas las cajas/);
+    const two = ends.replace(e, 'E = cinta salida: ■ / azul');
+    expectError(legendOf(two), 14, pos(two, '/'), /^una salida lateral de la cinta pide una sola pista$/);
+    const loaded = ends.replace(e, 'E = cinta salida: ■ + caja azul ■');
+    expectError(legendOf(loaded), 14, pos(loaded, '+'), /^la cinta empieza vacía/);
+  });
+
+  it('beside a belt cell, one per cell: not beside its input or its end exit, never two facing each other', () => {
+    expectError(swap(8, '2 ..~...E'), 8, 9, /^esta salida lateral de cinta \(«E»\) no toca el lado de ninguna cinta/);
+    // Beside A (2,3), a cell of the belt nowhere next to it.
+    expectError([...SIDES.slice(0, 7), '2 ..~....', '3 .EA...d', ...SIDES.slice(9)], 9, 4, /no toca el lado de ninguna cinta: va pegada a un lado de una casilla «cinta» \(no de su entrada ni de su salida final\)$/);
+    expectError([...SIDES.slice(0, 6), '1 .G~E.1.', '2 ..~....', ...SIDES.slice(8)], 7, 4, /^la casilla 2,1 de la cinta ya tiene una salida lateral enfrente \(en la 3,1\): una por casilla de cinta/);
+  });
+
+  it('touching two belts it says which with its id; an id it does not touch, or no belt has, is an error', () => {
+    const two = (exit: string) => [
+      '# 4 · Entre dos cintas',
+      'id: entre-dos',
+      'limit: 1',
+      '',
+      '  0123456',
+      '0 B.E....',
+      '1 ~G~..1.',
+      '2 A.D....',
+      '3 a..^bcd',
+      '',
+      '1 = zona menta',
+      'a = caja azul ●   b = caja menta ▲   c = caja coral ◆   d = caja amarillo ■',
+      `A = cinta entrada   D = cinta entrada   B = cinta final: azul   E = cinta final: coral   G = cinta salida${exit}: amarillo   ~ = cinta`,
+    ];
+    expectError(two(''), 7, 4, /^esta salida lateral \(«G»\) toca 2 cintas \(«c1» y «c2»\): di de cuál es con su id, p\. ej\. «G = cinta salida \(c1\): …»$/);
+    const level = parseLevel(text(two(' (c2)')), 'x.level').level;
+    expect(conveyorsOf(level).map((belt) => belt.exits)).toEqual([undefined, [{ unit: 's3', cell: 0 }]]);
+    const written = renderLevel(level);
+    expect(written).toContain('G = cinta salida (c2): amarillo');
+    expect(parseLevel(written).level).toStrictEqual(level);
+    const line = two(' (c9)')[12];
+    expectError(two(' (c9)'), 13, columnOf(line, '(c9)'), /^ninguna cinta lleva el id «c9»: la salida lateral lleva el id de la cinta que toca \(aquí «c1» y «c2»\)$/);
+    // The id of a belt that is elsewhere.
+    const apart = [...two(' (c2)').slice(0, 5), '0 B..E...', '1 ~G.~.1.', '2 A..D...', ...two(' (c2)').slice(8)];
+    apart[8] = '3 a.^.bcd';
+    expectError(apart, 13, columnOf(apart[12], '(c2)'), /^la salida lateral «G» es de la cinta «c2» y no la toca \(toca «c1»\)/);
+  });
+
+  it('counts as a target: the assignment message names it', () => {
+    const shared = swap(13, 'a = caja azul ●          b = caja menta ▲         c = caja azul ▲          d = caja coral ■').map((l, i) => (i === 13 ? l.replace('B = cinta final: coral ', 'B = cinta final: azul  ') : l));
+    expectInvalid(shared, 6, 5, /^hay más de un reparto: la salida final de cinta «B»/);
+    const side = [...shared];
+    side[13] = 'A = cinta entrada        G = cinta salida: azul     B = cinta final: azul      E = cinta salida: ■';
+    expectInvalid(side, 7, 4, /^hay más de un reparto: la salida lateral de cinta «G» puede llevar la caja azul [●▲] o la azul [●▲]/);
   });
 });
 

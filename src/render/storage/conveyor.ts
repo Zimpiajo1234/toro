@@ -1,5 +1,5 @@
 import { Box3, Group, Mesh, MeshStandardMaterial, type BufferGeometry, type Material } from 'three';
-import { conveyorOfUnit, conveyorsOf } from '../../core/conveyors';
+import { conveyorOfUnit, conveyorsOf, isSideExit } from '../../core/conveyors';
 import { baseLevelOf } from '../../core/storage';
 import { cellToWorld, isFrontUnit, type GameSnapshot, type LevelStorage, type StorageSlotState } from '../../core/types';
 import {
@@ -44,7 +44,9 @@ import type { BurstPlace, MarkerPlace, StorageBuildContext, StorageSkinRender, S
  * `beltOut`, the end exit: the table's last stretch, its deck with the cue sticker of its level painted flat on it and
  * its low skirting in the belt's identity colour; it lights like a rack slot (views/RackView SlotLight: only with its
  * destined box; it pulses while a box that fits its cue is carried, with the target hints) — at once as the box slides
- * in, no drop glide to wait for (`landDelay` 0). Nothing of a belt ever ghosts (a table lower than the forklift) or
+ * in, no drop glide to wait for (`landDelay` 0). A side exit (H3) is the same skin and the same unit: a tray of the
+ * table beside a belt cell (the input draws it with the rest of the table, and opens the belt's rail there), its deck
+ * and skirting reaching the belt; lights, burst and hints like the end exit's. Nothing of a belt ever ghosts (a table lower than the forklift) or
  * keeps the camera from it; the forklift never works at the end exit (no marker).
  */
 
@@ -221,7 +223,7 @@ class BeltInputUnit extends BeltUnit {
 }
 
 /**
- * A belt's end exit: its deck, the cue painted flat on it (lit like a rack slot, at once) and its low skirting in its
+ * An exit of a belt, its end one or a side one (H3): its deck, the cue painted flat on it (lit like a rack slot, at once) and its low skirting in its
  * belt's identity colour.
  */
 class BeltExitUnit extends BeltUnit {
@@ -239,6 +241,8 @@ class BeltExitUnit extends BeltUnit {
     super(unit.id, ctx.boxHeight);
     this.group.userData.beltOutId = unit.id;
     const { theme } = ctx;
+    const conveyor = conveyorsOf(ctx.level)[belt];
+    const tray = conveyor !== undefined && isSideExit(conveyor, unit.id);
     const facing = unit.access.kind === 'door' ? 'south' : unit.access.facing;
     const top = beltTopY(slot?.level ?? baseLevelOf(unit));
     const at = { x: slot?.pos.x ?? 0, z: slot?.pos.z ?? 0 };
@@ -248,13 +252,13 @@ class BeltExitUnit extends BeltUnit {
       if (turned) mesh.rotation.y = outwardYaw(facing);
       return mesh;
     };
-    const skirting = place(this.add(ctx.bag.track(buildBeltSkirting(top, identityOf(ctx, belt))), painted, true), true);
+    const skirting = place(this.add(ctx.bag.track(buildBeltSkirting(top, identityOf(ctx, belt), tray)), painted, true), true);
     skirting.userData.beltSkirting = unit.id;
     const cue = slot?.accepts ?? null;
     if (slot && cue) {
       // A cue: the deck glows (its panel), the sticker brightens, a band of light round it (views/RackView SlotLight).
       const light = levelLightOf(ctx, slot, cue);
-      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme)), light.panel, false), true);
+      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme, tray)), light.panel, false), true);
       deck.userData.beltDeck = unit.id;
       const sticker = place(new Mesh(ctx.bag.track(buildBeltCue(cueLookOf(ctx, cue), top)), light.cue), false);
       sticker.userData.beltCue = slot.id;
@@ -266,7 +270,7 @@ class BeltExitUnit extends BeltUnit {
       this.light = new SlotLight(slot, light.panel, light.cue, band, light.band, light.destined, this.landDelay);
     } else {
       // «Libre»: a plain deck, no light.
-      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme)), painted, false), true);
+      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme, tray)), painted, false), true);
       deck.userData.beltDeck = unit.id;
     }
     this.seal();

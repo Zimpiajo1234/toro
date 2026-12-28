@@ -6,7 +6,7 @@ métricas, el piloto y el render, y las mismas reglas en toda unidad (la horquil
 documento es la referencia: el modelo, sus reglas, los contratos por capa, cómo añadir un aspecto y la red de
 seguridad. Lo propio de cada aspecto (dibujo, medidas, detalles de su acceso, el Benchmark) está en docs/RACKS.md
 (estanterías almacenables), docs/DOCKS.md (muelles de carga) y docs/CONVEYOR.md (la cinta transportadora: sus dos
-puntas son los aspectos `beltIn` y `beltOut`, con el acceso nuevo `belt`, el primer aspecto añadido sobre el modelo
+puntas son los aspectos `beltIn` y `beltOut`, este también el de sus salidas laterales, con el acceso nuevo `belt`, el primer aspecto añadido sobre el modelo
 común, y desde H1b las primeras unidades con **nivel base**: sus huecos sobre la mesa de su cinta, a nivel 1; desde
 H1c, macizas por debajo para la horquilla).
 
@@ -78,7 +78,7 @@ const STORAGE_WORDS = {                                   // cómo lo nombran lo
   beltIn:  { name: 'cinta entrada', the: 'la entrada de la cinta', …, en: { list: 'beltInputs', one: 'belt input', … } },
   beltOut: { name: 'cinta final', the: 'la salida final de la cinta', …, en: { list: 'beltExits', one: 'belt exit', … } },
 };
-// Las cintas en sí: LevelData.conveyors (docs/CONVEYOR.md), que enlaza una entrada y una salida por id.
+// Las cintas en sí: LevelData.conveyors (docs/CONVEYOR.md), que enlaza una entrada y sus salidas por id.
 // fillToMax: cada columna se completa con «libre» hasta min(maxLevels, limit) (validateLevel; la forma canónica no
 // escribe esos «libre» sin caja). chars: las letras que reparte la forma canónica. sound: el de dejar y coger.
 // La geometría, una para todos: facingOf(unit), cellOf(unit, col), frontOf(unit, col), slotIdOf(unitId, col, nivel),
@@ -138,7 +138,7 @@ enganche (una estantería antes que un camión). La horquilla va por teclas en t
 | Rumbo fijo | con la carga dentro del hueco abierto | con la carga pasada la línea del muro; los dos, una sola medida en vivo (`loadInOpening`: la columna enganchada, abierta, y el borde de la carga `INSIDE_MARGIN` pasada su cara) |
 | Celda | dentro del mapa, sólida para el cuerpo y las cajas del suelo; sus cajas no chocan solas | fuera del mapa (`z = -1` / `x = -1`); la casilla de puerta es suelo; sus cajas, una pila como la del suelo |
 
-El acceso **`belt`** (la salida final de una cinta, docs/CONVEYOR.md) es una fila con `engages: false`: la carretilla
+El acceso **`belt`** (las salidas de una cinta, la final y las laterales, docs/CONVEYOR.md) es una fila con `engages: false`: la carretilla
 nunca lo encara ni lo mantiene (`refreshStorageAim` lo salta), no tiene abertura para la carga y su celda es un estático
 de `CollisionWorld`; su hueco está sellado (`LevelGrid.seal`): solo lo llena su cinta. Su geometría (`cellOf` /
 `frontOf` / `facingOf`) es la de `front`. La entrada de una cinta (`beltIn`) usa `front` tal cual.
@@ -148,7 +148,7 @@ de `CollisionWorld`; su hueco está sellado (`LevelGrid.seal`): solo lo llena su
 Desde H1b (docs/CONVEYOR.md, decisión M), una unidad puede tener su primer hueco **por encima del suelo**: su **nivel
 base** (`LevelStorage.baseLevel`, `baseLevelOf(unit)`; sin él, 0). Los niveles se cuentan siempre **desde el suelo**,
 como la horquilla (`forkHeight`): los huecos de una columna son los niveles `baseLevel` … `baseLevel + n − 1`, y por
-debajo la unidad es **maciza** (su cara: la mesa de una cinta). Hoy solo lo tienen las dos puntas de una cinta, a la
+debajo la unidad es **maciza** (su cara: la mesa de una cinta). Hoy solo lo tienen las dos puntas de una cinta y sus salidas laterales, a la
 altura de su cinta (nivel 1, la mesa: validateLevel lo rellena desde sus casillas, `beltEndLevels`, y no admite otro;
 toda otra unidad, 0, sin escribir). Así, el hueco de la entrada de una cinta es en todo el de nivel 1 de una
 estantería, y ninguna capa distingue el aspecto:
@@ -348,7 +348,9 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
 - **Cintas** (docs/CONVEYOR.md), encima de lo de arriba: `core/conveyors.ts` (`conveyorsOf`, `beltPathOf`,
   `conveyorOfUnit`, `FLOOR_BELT_LEVEL`, `beltEndLevels`…); `LevelData.conveyors` (asciiLevel y validateLevel, que da a
   sus puntas su nivel base); `logic/conveyor.ts` (`ConveyorSystem`, desde `GameState.update`; `snapshot.conveyors`;
-  eventos `beltStarted` / `beltDelivered` / `beltBlocked`) y `LevelGrid.seal`; en el solver, `feeds` / `fedBy` y
+  eventos `beltStarted` / `beltDelivered` / `beltBlocked`) y `LevelGrid.seal`; sus salidas laterales (H3), en
+  `LevelConveyor.exits` y con la regla de ruta `beltRoute` (evento `beltDiverted`; el orden de llegada en el estado del
+  solver, `writeArrivals` / `movedStacks`); en el solver, `feeds` / `fedBy` y
   `validDrop`; en el render, `animate` y `landDelay` (opcionales de `StorageUnitView`). Su **botón** (H2): fuera del
   modelo común (no es una unidad: una casilla de `LevelConveyor.button`; desde H2b, una almohadilla en el suelo, que no
   es un obstáculo y nunca lleva una caja), en `core/conveyors.ts` (`hasBeltButtons`, `buttonEntriesOf`),
@@ -491,6 +493,23 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
     este, y no desde (8,4). Las reglas nuevas de las púas no cambian ningún trayecto (el piloto nunca mete las púas en la
     base de A ni se acerca a A mientras vuelve una caja; en el Benchmark, además, el plan no usa el botón). Pulsaciones
     de F / V (10: 7 + 1 + 2) y `buttonPresses: 0`, iguales; el registro de movimientos, el mismo.
+- **Regenerada con la salida lateral** (H3 de docs/CONVEYOR.md, 2026-12-28: la zona coral del Benchmark, en (9,2), pasa a
+  ser la salida lateral «coral» de la cinta, en (9,1)). Todas las diferencias son del Benchmark (el nivel de prueba de
+  los camiones, byte a byte igual):
+  - `storage`: la unidad **`s2`** (`beltOut`, (9,1), de cara al oeste, «coral», nivel base 1) y su hueco **`s2:0:1`**; la
+    línea de la cinta añade **` · salida s2 (9,1) en 8,1`**. Las cajas, las mismas.
+  - `targets`: **zonas 3 → 2**, **`beltExits` 1 → 2**, repartos 1. El objetivo «coral» deja de ser `z2` y es el último
+    (`s2:0:1`, mismo destino coral ◆, mismo timbre); la zona azul ■ pasa de `z3` a `z2`.
+  - `metrics`: estrechas **8 → 11** (la bandeja en (9,1) deja el rincón del noreste, (9,0), (10,0) y (10,1), de una
+    casilla de ancho) y libre **75 → 74 %** (una casilla más ocupada); `belts` añade **`sides: 1`**. Movimientos (15,
+    exacto), bloqueos, trampas, ambiguas y repartos, iguales.
+  - `solver`: otro plan de 15. El coral ◆ va a `s2:0:1` por la cinta (jugada 7, tras apartar el amarillo ● de delante de
+    A) y no a la zona (jugada 1); la lavanda ✚ sale antes y su rincón (10,8) es el aparcamiento, en vez de (9,1), ahora
+    la bandeja, y (9,0).
+  - `start`: el hueco `s2:0:1`, vacío.
+  - `autopilot60` / `autopilot20`: **15510 / 5642** frames (antes 15229 / 5560: +281 / +82) y **2540 / 834** marcha atrás
+    (antes 2348 / 772); **12** pulsaciones de F / V (antes 10: dos más en A, que ahora carga dos cajas); en el registro,
+    «b12 r2:1:2 → e1:0:1» y «b12 e1:0:1 → s2:0:1 ok 7/13 (cinta)». `buttonPresses: 0`, igual.
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
   una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 15 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización

@@ -56,7 +56,7 @@ describe('grid model with conveyor belts', () => {
     // Their one slot each, on the belt's table: level 1 (the forks' level the autopilot selects there).
     expect([grid.levelAt(input), grid.levelAt(exit)]).toEqual([1, 1]);
     expect(grid.positionOfSlot('e1:0:0')).toBe(-1);
-    expect([grid.feeds[input], grid.fedBy[exit], grid.feeds[exit], grid.fedBy[input]]).toEqual([exit, input, -1, -1]);
+    expect([grid.feeds[input], grid.fedBy[exit], grid.feeds[exit], grid.fedBy[input]]).toEqual([[exit], input, [], -1]);
     // The input asks for nothing; the end exit for its destined box (blue ●, the only blue the zones leave it).
     expect(grid.steps[input]).toBeNull();
     expect(grid.steps[exit]).toHaveLength(1);

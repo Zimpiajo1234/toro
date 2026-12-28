@@ -10,7 +10,8 @@
  * and lowers the forks with V out there), H2 (the belt's button beside its input: one more obstacle cell, the
  * routes round it; the presses counted, none in the Benchmark's plan), H2b (the button a pad on the floor, moved to
  * (7,3): floor again for the metrics, a cell the autopilot never picks or drops from) and H2c (the pad back at (7,2),
- * right beside the input: off the autopilot's work cells, so its routes are H1c's again).
+ * right beside the input: off the autopilot's work cells, so its routes are H1c's again) and H3 (its coral floor zone
+ * became the belt's side exit: one zone less, one exit more, the coral ◆ sent down the belt).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -51,25 +52,26 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     const benchmark = FROZEN.levels.benchmark;
     expect(benchmark.solver).toMatchObject({ lower: 15, upper: 15, exact: true, unsolvable: false });
     expect(benchmark.solver.plan).toHaveLength(15);
-    expect(benchmark.targets.counts).toEqual({ zones: 3, slots: 6, truckLevels: 3, beltExits: 1, assignments: 1 });
+    expect(benchmark.targets.counts).toEqual({ zones: 2, slots: 6, truckLevels: 3, beltExits: 2, assignments: 1 });
     // Its truck's second column: «amarillo ✚» and a «libre» level on top (phase 6, docs/STORAGE.md rule 7).
     expect(benchmark.storage.slots.filter((s) => s.startsWith('t1:1:'))).toEqual(['t1:1:0 cell 2,-1 front 2,0 south · yellow/cross', 't1:1:1 cell 2,-1 front 2,0 south · libre']);
     // Its conveyor belt (docs/CONVEYOR.md): one floor cell, a table at level 1 (H1b), from its «libre» input e1 to its
     // end exit s1, both standing on it (their one slot at level 1), and its button beside the input (H2; H2b: a pad on
-    // the floor; H2c: right beside the input, west of it).
-    expect(benchmark.storage.conveyors).toEqual(['c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · botón 7,2']);
+    // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3).
+    expect(benchmark.storage.conveyors).toEqual(['c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · salida s2 (9,1) en 8,1 · botón 7,2']);
     expect(benchmark.storage.units.filter((u) => u.baseLevel !== undefined).map((u) => [u.id, u.baseLevel])).toEqual([
       ['e1', 1],
       ['s1', 1],
+      ['s2', 1],
     ]);
     for (const run of [benchmark.autopilot60, benchmark.autopilot20]) {
       // The ride counts no move: the counter is the box moves driven; at the belt's input F once up to its slot and, once
-      // backed out of it, V once down (H1c).
+      // backed out of it, V once down (H1c), for each of its two boxes.
       expect(run).toMatchObject({ solved: true, moves: 15, counter: 15 });
       expect(run.forkStepsAt.truck).toBeGreaterThan(0);
-      expect(run.forkStepsAt.beltIn).toBe(2);
-      expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual(['b9 e1:0:1 → s1:0:1 ok 8/13 (cinta)']);
-      // Its shortest plan never needs the button (H2): the coral ✚ is the only box sent down the belt.
+      expect(run.forkStepsAt.beltIn).toBe(4);
+      expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual(['b12 e1:0:1 → s2:0:1 ok 7/13 (cinta)', 'b9 e1:0:1 → s1:0:1 ok 8/13 (cinta)']);
+      // Its shortest plan never needs the button (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
       expect(run.buttonPresses).toBe(0);
       expect(run.log.some((line) => line.endsWith('(botón)'))).toBe(false);
     }

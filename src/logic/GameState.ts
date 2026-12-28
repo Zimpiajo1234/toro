@@ -124,12 +124,13 @@ export class GameState {
    */
   private readonly tineAhead: number;
   private readonly tineRadius: number;
-  /** Conveyor belts (docs/CONVEYOR.md; none in most levels): a box set down on an input rides into its end exit. */
+  /** Conveyor belts (docs/CONVEYOR.md; none in most levels): a box set down on an input rides into one of its exits. */
   private readonly belts: ConveyorSystem;
   /** What the belts call back (built once: nothing allocated per frame). */
   private readonly beltHost: ConveyorHost = {
     started: (belt) => this.beltStarted(belt),
-    arrived: (belt, box) => this.deliver(belt, box),
+    diverted: (belt) => this.beltDiverted(belt),
+    arrived: (belt, box, exit) => this.deliver(belt, box, exit),
     returned: (belt, box) => this.returned(belt, box),
   };
   /**
@@ -496,13 +497,15 @@ export class GameState {
     this.refreshLoadPassage();
     this.refreshStoragePassage();
     this.countMove(box);
-    // A belt's input (docs/CONVEYOR.md): the box rides on into the end exit, held out of reach until it gets there; with
-    // the end exit full it stays here instead, pickable again, with the soft buzz (beltBlocked).
+    // A belt's input (docs/CONVEYOR.md): the box rides on into the exit its route gives it (H3: the first free side exit
+    // whose cue fits it, else the end one), held out of reach until it gets there; with no route it stays here instead,
+    // pickable again, with the soft buzz (beltBlocked).
     const belt = this.belts.atInput(column);
-    const waits = belt >= 0 && this.grid.slotBox(this.belts.outputSlotOf(belt)) >= 0;
-    if (belt >= 0 && !waits) {
+    const exit = belt >= 0 ? this.belts.routeFor(belt, box, (s) => this.grid.slotBox(s) >= 0) : -1;
+    const waits = belt >= 0 && exit < 0;
+    if (exit >= 0) {
       this.grid.seal(slot, true);
-      this.belts.load(belt, index, box.id);
+      this.belts.load(belt, exit, index, box.id);
     }
 
     const progress = this.recountProgress();
@@ -545,6 +548,12 @@ export class GameState {
     };
     if (state.direction < 0) started.reverse = true;
     this.emit(started);
+  }
+
+  /** Belt `belt`'s box starts turning off the belt into its side exit (H3): the audio's soft «clac». */
+  private beltDiverted(belt: number): void {
+    const { id, boxId, exitSlotId } = this.snapshot.conveyors[belt];
+    this.emit({ type: 'beltDiverted', conveyorId: id, boxId: boxId ?? '', slotId: exitSlotId ?? '' });
   }
 
   /**
@@ -604,7 +613,7 @@ export class GameState {
     this.refreshColumn(exit);
     this.refreshColumn(input);
     this.recountProgress();
-    belts.reverse(belt, index, box.id);
+    belts.reverse(belt, exit, index, box.id);
     this.world.shutBase(input, true);
     this.emit({ type: 'beltButton', conveyorId, accepted: true, boxId: box.id, fromSlotId });
   }
@@ -657,30 +666,29 @@ export class GameState {
   }
 
   /**
-   * Belt `belt`'s box (`index`) reached its end exit (docs/CONVEYOR.md): out of the input's slot (unsealed, free for the
-   * next box) into the end exit's, where it rests (the forklift never picks there). Its slot is satisfied only by its
-   * destined box, which locks there for good; any other box on a cued end exit is a wrong target (the soft buzz) and,
-   * like any box on a «libre» one, waits there for the belt's button (H2), the last one first. No box move: the drop on
+   * Belt `belt`'s box (`index`) reached its exit, the end one or a side one (`output`, its storage column;
+   * docs/CONVEYOR.md): out of the input's slot (unsealed, free for the next box) into the exit's, where it rests (the
+   * forklift never picks there). Its slot is satisfied only by its destined box, which locks there for good; any other
+   * box on an exit with a cue is a wrong target (the soft buzz) and, like any box on a «libre» one, waits there for the belt's button (H2), the last one first. No box move: the drop on
    * the input was counted. The last target satisfied completes the level, as a drop would.
    */
-  private deliver(belt: number, index: number): void {
+  private deliver(belt: number, index: number, output: number): void {
     const snap = this.snapshot;
     const box = snap.boxes[index];
     const input = this.belts.inputOf(belt);
-    const output = this.belts.outputOf(belt);
-    // It rode at its input's level (box.level) and rests at its end exit's: each its belt's height there.
+    // It rode at its input's level (box.level) and rests at its exit's: each its belt's height there.
     this.grid.takeBox(input, box.level);
     this.grid.seal(this.belts.inputSlotOf(belt), false);
-    const { cell, baseLevel } = this.grid.columns[output];
+    const { cell, baseLevel, firstSlot } = this.grid.columns[output];
     box.level = this.grid.putBox(output, baseLevel, index);
-    const state = snap.storageSlots[this.belts.outputSlotOf(belt)];
+    const state = snap.storageSlots[firstSlot];
     box.cell = { x: cell.x, z: cell.z };
     box.pos.x = state.pos.x;
     box.pos.z = state.pos.z;
     box.slotId = state.id;
     this.refreshColumn(input);
     this.refreshColumn(output);
-    // Not locked there (a wrong box on a cued end exit, any box on a «libre» one): its button may bring it back (H2).
+    // Not locked there (a wrong box on an exit with a cue, any box on a «libre» one): its button may bring it back (H2).
     if (!box.locked) this.belts.keep(belt, index);
     const progress = this.recountProgress();
     const delivered: Extract<GameEvent, { type: 'beltDelivered' }> = {
@@ -766,7 +774,7 @@ export class GameState {
     let depth = 0;
     for (const kind of STORAGE_ACCESS_ORDER) {
       const row = STORAGE_ACCESS[kind];
-      // A belt's end exit: only its belt fills it.
+      // A belt's exit: only its belt fills it.
       if (!row.engages) continue;
       let best = -1;
       let bestScore = Infinity;
@@ -862,7 +870,7 @@ export class GameState {
     const aim = this.aim;
     const forkHeight = this.snapshot.forklift.forkHeight;
     for (let c = 0; c < columns.length; c++) {
-      // A belt's end exit never opens for the load (its cell is a static obstacle: CollisionWorld.fromLevel).
+      // A belt's exit never opens for the load (its cell is a static obstacle: CollisionWorld.fromLevel).
       if (columns[c].access === 'belt') continue;
       if (columns[c].access === 'door') {
         let opens = false;

@@ -1,6 +1,7 @@
 import { BufferAttribute, BufferGeometry, Path, Shape, ShapeGeometry, Vector2 } from 'three';
+import { sideExitsOf } from '../../core/conveyors';
 import { FACING_X, FACING_Z } from '../../core/racks';
-import { BASE_GUARD } from '../../core/storage';
+import { BASE_GUARD, storageOf } from '../../core/storage';
 import { cellToWorld, type Facing, type LevelConveyor, type LevelData, type LevelStorage } from '../../core/types';
 import type { Theme } from '../../themes/types';
 import { rackSlotY } from '../dims';
@@ -20,7 +21,9 @@ import { buildCueFace, buildGlowFrameGeometry, rectRingShape, type CueDims, type
  * the drop icon painted on it and closed black guards on its two sides (it is loaded from its front only). Its end exit
  * is the table's last stretch: a deck with the cue sticker of its level (the rack's, builders/rack buildCueFace) painted
  * flat on it and a low solid skirting in the belt's identity colour along its three open edges, never on the side
- * joined to the belt. Its button (H2b), on a floor cell of its own next to the input, is the input's pad again, on the
+ * joined to the belt. A side exit (H3) is a tray of that same table beside a belt cell: the same top and closed base, its
+ * cue painted flat like the end exit's, the same skirting on its three outer edges; it opens onto the belt, whose rail
+ * stops along that cell. Its button (H2b), on a floor cell of its own next to the input, is the input's pad again, on the
  * floor, with a cream back arrow on it («un slot en el suelo con un icono de flecha hacia atrás… del mismo color que la
  * base A»): A and its button read as one. Round it, a halo of its light on the floor (H2c), lit by views/ConveyorView.
  */
@@ -59,7 +62,7 @@ export const BELT = {
 export const BELT_GUARD = { top: 0.12 } as const;
 
 /**
- * The low skirting («rodapié») round an end exit's three open edges (buildBeltSkirting, slot-local, heights over its
+ * The low skirting («rodapié») round an exit's three open edges (buildBeltSkirting, slot-local, heights over its
  * deck): one continuous solid strip `thickness` thick and `top` high, in the belt's identity colour (its input's pad's:
  * several belts pair up by colour), never on the side joined to the belt. A tenth of a box high: it never hides the box
  * or the painted cue.
@@ -81,7 +84,7 @@ export const BELT_ICON = {
 } as const;
 
 /**
- * The cue sticker painted flat on an end exit's deck (the rack's sticker, builders/rack buildCueFace, lying face up):
+ * The cue sticker painted flat on an exit's deck (the rack's sticker, builders/rack buildCueFace, lying face up):
  * well inside the skirting, so it reads from any camera turn over it.
  */
 export const BELT_CUE: CueDims = { halfW: 0.28, halfH: 0.28, radius: 0.07, rim: 0.026, glyph: 0.34, lift: 0.003 };
@@ -165,27 +168,49 @@ export function beltTopY(level: number): number {
   return rackSlotY(level);
 }
 
+/** A tray beside the belt (H3, a side exit): the belt-local z of the belt cell it opens onto, and its side of it (the sign of x). */
+export interface BeltTray {
+  readonly z: number;
+  readonly side: 1 | -1;
+}
+
+/** Where a belt lies, belt-local → world, how many belt cells it has and the trays of its side exits. */
+export interface BeltPlacement extends Placement {
+  readonly cells: number;
+  readonly trays: readonly BeltTray[];
+}
+
 /** The yaw turning belt-local +z (toward the end exit) along a belt that runs from its input toward `facing`'s opposite. */
 function beltYaw(dx: number, dz: number): number {
   return Math.atan2(dx, dz);
 }
 
 /**
- * Where a belt lies: belt-local → world (a yaw and its input cell's centre), and how many belt cells it has. The
- * direction from the input into the belt is the opposite of the side both ends are worked from (`facing`).
+ * Where a belt lies: belt-local → world (a yaw and its input cell's centre), how many belt cells it has and which side of
+ * them its side exits stand on. The direction from the input into the belt is the opposite of the side both ends are worked from (`facing`).
  */
-export function beltPlacement(conveyor: LevelConveyor, input: Pick<LevelStorage, 'x' | 'z'>, facing: Facing, level: Pick<LevelData, 'size'>): Placement & { cells: number } {
+export function beltPlacement(conveyor: LevelConveyor, input: Pick<LevelStorage, 'x' | 'z'>, facing: Facing, level: Pick<LevelData, 'size' | 'storage'>): BeltPlacement {
   const at = cellToWorld(input, level.size);
-  return { x: at.x, z: at.z, ry: beltYaw(-FACING_X[facing], -FACING_Z[facing]), cells: conveyor.cells.length };
+  const dx = -FACING_X[facing];
+  const dz = -FACING_Z[facing];
+  const trays = sideExitsOf(conveyor).flatMap(({ unit, cell }): BeltTray[] => {
+    const exit = storageOf(level).find((u) => u.id === unit);
+    const beside = conveyor.cells[cell];
+    if (!exit || !beside) return [];
+    // Belt-local +x is (dz, −dx) in the world.
+    return [{ z: cell + 1, side: (exit.x - beside.x) * dz - (exit.z - beside.z) * dx > 0 ? 1 : -1 }];
+  });
+  return { x: at.x, z: at.z, ry: beltYaw(dx, dz), cells: conveyor.cells.length, trays };
 }
 
 /**
  * The table of a belt, in world space (its top at `top`, dims beltTopY): the light slab from the input's front to the
  * end exit's back, on its closed base: one solid block from the floor up to the slab, its side walls all round in a
  * soft near-black (Theme.conveyor.side), BELT.base.inset inside the slab's edges. No legs: it occupies its cells, and
- * below its top the forks meet its face (docs/STORAGE.md «Nivel base»). Plain: no rollers, no clutter.
+ * below its top the forks meet its face (docs/STORAGE.md «Nivel base»). A side exit's tray (H3) is a stretch of the same
+ * slab and base out from the belt's side to the far edge of its cell. Plain: no rollers, no clutter.
  */
-export function buildBeltTable(placement: Placement & { cells: number }, top: number, theme: Theme): BufferGeometry {
+export function buildBeltTable(placement: BeltPlacement, top: number, theme: Theme): BufferGeometry {
   const c = theme.conveyor;
   const local = new PartList();
   const z0 = -0.5 + BELT.endGap;
@@ -194,14 +219,24 @@ export function buildBeltTable(placement: Placement & { cells: number }, top: nu
   const i = BELT.base.inset;
   local.block(c.top, -BELT.halfW, BELT.halfW, under, top - BELT.skin, z0, z1);
   local.block(c.side, -BELT.halfW + i, BELT.halfW - i, 0, under, z0 + i, z1 - i);
+  for (const { z, side } of placement.trays) {
+    // From the belt's side (x = halfW) to the far edge of the next cell.
+    const out = 1.5 - BELT.endGap;
+    const slab = [side * BELT.halfW, side * out].sort((a, b) => a - b);
+    const base = [side * (BELT.halfW - i), side * (out - i)].sort((a, b) => a - b);
+    local.block(c.top, slab[0], slab[1], under, top - BELT.skin, z - BELT.halfW, z + BELT.halfW);
+    local.block(c.side, base[0], base[1], 0, under, z - BELT.halfW + i, z + BELT.halfW - i);
+  }
   return new PartList().append(local, placement).build();
 }
 
 /**
  * The band of a belt, in world space: its light-grey rubber over its cells, from the input's edge to the end exit's,
- * its surface at `top`, and the two fine rails along its sides (the stripes are views/ConveyorView's: they move).
+ * its surface at `top`, and the two fine rails along its sides (the stripes are views/ConveyorView's: they move). A rail
+ * stops along the cells a side exit opens onto (H3), the whole cell: the box turning off clears its ends
+ * (logic/conveyor CONVEYOR.turnRadius).
  */
-export function buildBeltBand(placement: Placement & { cells: number }, top: number, theme: Theme): BufferGeometry {
+export function buildBeltBand(placement: BeltPlacement, top: number, theme: Theme): BufferGeometry {
   const c = theme.conveyor;
   const local = new PartList();
   const z0 = 0.5;
@@ -211,7 +246,17 @@ export function buildBeltBand(placement: Placement & { cells: number }, top: num
   for (const side of [-1, 1]) {
     const a = side * BELT.band;
     const b = side * outer;
-    local.block(c.edge, Math.min(a, b), Math.max(a, b), top - BELT.skin, top + BELT.edge.height, z0, z1);
+    let from = z0;
+    const rail = (to: number) => {
+      if (to > from) local.block(c.edge, Math.min(a, b), Math.max(a, b), top - BELT.skin, top + BELT.edge.height, from, to);
+    };
+    // The trays come in belt order.
+    for (const tray of placement.trays) {
+      if (tray.side !== side) continue;
+      rail(tray.z - 0.5);
+      from = tray.z + 0.5;
+    }
+    rail(z1);
   }
   return new PartList().append(local, placement).build();
 }
@@ -268,20 +313,28 @@ function rectShape(x0: number, y0: number, x1: number, y1: number): Shape {
 }
 
 /**
- * An end exit's deck, in slot-local space (origin = its cell's centre on the floor, +z toward its belt: builders/rack
+ * An exit's deck, in slot-local space (origin = its cell's centre on the floor, +z toward its belt: builders/rack
  * outwardYaw of its facing): its stretch of the table top, from its back (the table's end) to its belt, its top at
- * `top`. Its own mesh so it can glow (views/RackView SlotLight).
+ * `top`. A side exit's (`tray`, H3) goes on over the belt's edge up to its band, a threshold where the belt's rail opens
+ * (the whole cell long). Its own mesh so it can glow (views/RackView SlotLight).
  */
-export function buildBeltDeck(top: number, theme: Theme): BufferGeometry {
-  return new PartList().block(theme.conveyor.top, -BELT.halfW, BELT.halfW, top - BELT.skin, top, -0.5 + BELT.endGap, 0.5).build();
+export function buildBeltDeck(top: number, theme: Theme, tray = false): BufferGeometry {
+  const color = theme.conveyor.top;
+  const parts = new PartList().block(color, -BELT.halfW, BELT.halfW, top - BELT.skin, top, -0.5 + BELT.endGap, tray ? TRAY_EDGE : 0.5);
+  if (tray) parts.block(color, -0.5, 0.5, top - BELT.skin, top, TRAY_EDGE, 1 - BELT.band);
+  return parts.build();
 }
 
+/** Slot-local z of the outer edge of the belt's rail, seen from a side exit's cell (H3). */
+const TRAY_EDGE = 1 - BELT.band - BELT.edge.width;
+
 /**
- * The low skirting of an end exit (BELT_SKIRTING), slot-local like buildBeltDeck, on its deck at `top`: one solid strip
+ * The low skirting of an exit (BELT_SKIRTING), slot-local like buildBeltDeck, on its deck at `top`: one solid strip
  * along its back and both sides, open toward its belt, in `identity` (its belt's identity colour, the one of its
- * input's pad). Static; it casts and takes shadows like the other props.
+ * input's pad). A side exit's (`tray`, H3) goes on to the edge of the belt's table, no further: the box turning in
+ * clears its ends. Static; it casts and takes shadows like the other props.
  */
-export function buildBeltSkirting(top: number, identity: string): BufferGeometry {
+export function buildBeltSkirting(top: number, identity: string, tray = false): BufferGeometry {
   const S = BELT_SKIRTING;
   const parts = new PartList();
   const x1 = BELT.halfW;
@@ -290,7 +343,7 @@ export function buildBeltSkirting(top: number, identity: string): BufferGeometry
   for (const side of [-1, 1]) {
     const a = side * x1;
     const b = side * (x1 - S.thickness);
-    parts.block(identity, Math.min(a, b), Math.max(a, b), top, top + S.top, back + S.thickness, 0.5);
+    parts.block(identity, Math.min(a, b), Math.max(a, b), top, top + S.top, back + S.thickness, tray ? 1 - BELT.halfW : 0.5);
   }
   return parts.build();
 }

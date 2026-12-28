@@ -219,10 +219,16 @@ mesa; nada sube solo). Con las púas dentro de la entrada **F / V no hacen nada*
 atrás y entonces baja la horquilla (nunca atraviesa la mesa). Se asienta un momento, la cinta arranca suave con un
 zumbido eléctrico, sus rayas se deslizan (solo mientras corre) y la caja viaja nivelada hasta el final de la mesa.
 Si es **su** caja, la salida brilla y la caja queda fija, como en un hueco; si no, suena el zumbido suave y la caja se
-queda allí hasta que pulsas el **botón**. **Una caja a la vez**: mientras viaja, la entrada no admite otra; con la
-salida ya llena, una caja dejada en la entrada se queda en ella (zumbido suave) y se puede volver a coger, con la
+queda allí hasta que pulsas el **botón**. **Una caja a la vez**: mientras viaja, la entrada no admite otra; sin
+ninguna salida para ella, una caja dejada en la entrada se queda en ella (zumbido suave) y se puede volver a coger, con la
 horquilla en el nivel 1. Dejarla en la entrada cuenta un movimiento; el viaje, ninguno; y la caja sigue contando en
 «Quedan N» hasta que llega.
+
+Una cinta puede tener **salidas laterales**: bandejas de la misma mesa pegadas a un lado de la cinta, con su pista pintada
+encima y el mismo rodapié. La caja **se desvía sola** (un «clac» suave y un giro redondo) a la **primera salida libre cuya
+pista encaja**, según avanza; si no hay ninguna, sigue hasta la final. Ojo: encajar no es ser la suya. Una caja que
+encaja en una pista parcial sale por ella aunque su sitio sea otro: zumba y se queda allí hasta que la devuelves con el
+botón. Así que el orden en que mandas las cajas importa.
 
 El **botón** de la cinta es una **almohadilla en el suelo** junto a la entrada, del **mismo color y estilo que la
 almohadilla de la entrada** (así se sabe de qué cinta es cuando hay varias), con una **flecha de vuelta** crema pintada
@@ -230,7 +236,7 @@ encima. **Súbete a ella** con la carretilla (el centro de la carretilla dentro,
 entrada, con la horquilla vacía o con una caja; brilla un poco mientras estás encima, con un halo suave alrededor) y
 pulsa **Espacio**: encima, Espacio siempre pulsa (nunca coge ni deja). La almohadilla se hunde un poco y **se ilumina
 con fuerza**, con un **halo de luz en el suelo** a su alrededor que se ve aunque la carretilla esté encima; la cinta
-corre **al revés** (las rayas hacia atrás, con el mismo zumbido) y **devuelve a la entrada la última caja mal puesta**.
+corre **al revés** (las rayas hacia atrás, con el mismo zumbido) y **devuelve a la entrada la última caja mal puesta** que llegó a cualquiera de sus salidas (si hay más, de una en una).
 La luz sigue encendida mientras la caja vuelve y se apaga suave cuando llega; entonces la vuelves a coger con la
 horquilla en el nivel 1 (mientras vuelve, nada entra en la entrada). Pulsarlo y la vuelta cuentan **0 movimientos** y
 «Quedan N» no cambia. Solo funciona con la cinta parada, la entrada vacía y nada de la carretilla en su hueco (las púas
@@ -238,8 +244,8 @@ o la caja sobre la mesa; de cara a la entrada desde la almohadilla de al lado, l
 pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunca vuelve); si no, un destello apagado y un
 «no» suave, y nada se mueve. Se pasa por encima como por el suelo, pero nunca se deja una caja en ella. En los niveles
 con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
-una cinta (de (8,2) a (8,0), junto a la estantería de madera del fondo, con el botón en (7,2), justo al lado de la
-entrada); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+una cinta (de (8,2) a (8,0), junto a la estantería de madera del fondo, con una salida lateral «coral» en (9,1) y el
+botón en (7,2), justo al lado de la entrada); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
 
 ## Sonidos de la carretilla
 
@@ -258,7 +264,7 @@ Todo procedural (Web Audio, sin archivos) y bajo la música (el pitido de marcha
   parar; se ve también con el pitido quitado o el sonido en silencio.
 - **Camión**: dejar una caja en la plataforma suena a madera hueca, distinto del «toc» metálico de las estanterías.
 - **Cinta**: un «tup» de goma al dejar la caja en su entrada, un zumbido eléctrico suave mientras corre (sube y baja
-  con ella) y un golpe suave al llegar al final de la mesa, con la campana si es su caja. Su botón: un clic mecánico
+  con ella) y un golpe suave al llegar al final de la mesa, con la campana si es su caja; al desviarse, un «clac» suave. Su botón: un clic mecánico
   suave de la almohadilla; si no puede hacer nada, un clic más sordo y un «no» corto y suave (nunca una alarma). La caja
   que vuelve suena con el mismo zumbido y el «tup» al llegar a la entrada.
 
@@ -291,7 +297,7 @@ Todos los valores están en tablas con nombre al principio de `src/audio/motor.t
   (de abajo arriba), `zona azul` / `zona ▲` / `zona azul ■` / `zona pila azul,menta`, combinaciones como
   `zona azul + caja coral`, `estantería 3 alturas`, las estanterías almacenables (`estantería frente sur: …`,
   [docs/RACKS.md](docs/RACKS.md)), los camiones (`camión muelle norte: …`, [docs/DOCKS.md](docs/DOCKS.md)) y las cintas
-  (`cinta entrada`, `cinta`, `cinta final: …`, `cinta botón`, [docs/CONVEYOR.md](docs/CONVEYOR.md)). El `id`
+  (`cinta entrada`, `cinta`, `cinta final: …`, `cinta salida: …`, `cinta botón`, [docs/CONVEYOR.md](docs/CONVEYOR.md)). El `id`
   guarda los mejores tiempos: no lo cambies. Se valida al
   cargar y en `npm test`; `npm run levels -- 25` enseña sus métricas (movimientos mínimos, extra, bloqueos…) y un plan,
   y `dificultad: extra>=2` fija objetivos que los tests comprueban. Añadir o quitar niveles: actualiza la lista

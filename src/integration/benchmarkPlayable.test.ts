@@ -14,14 +14,14 @@ import { cueFits, isDestined } from '../core/sorting';
 import { storageOf, storageSlotsOf } from '../core/storage';
 import { cellToWorld, type GameEvent, type GameSnapshot, type InputFrame } from '../core/types';
 import { BENCHMARK_ID, getSpecialLevel } from '../data/levels';
-import { LevelGrid, misplacedCount } from '../data/levels/solver';
+import { LevelGrid, boxCode, misplacedCount, stacksOf } from '../data/levels/solver';
 import { GameState } from '../logic/GameState';
 import { onButtonPad } from '../logic/conveyor';
 import { autopilot, liveStacks } from './autopilot';
 
 const level = getSpecialLevel(BENCHMARK_ID)!;
 const grid = new LevelGrid(level);
-/** Every target: 3 zones, 6 slots with a cue, 3 truck levels, the conveyor belt's end exit. */
+/** Every target: 2 zones, 6 slots with a cue, 3 truck levels, the conveyor belt's end exit and its side exit (H3). */
 const TARGETS = 13;
 
 type Dropped = Extract<GameEvent, { type: 'boxDropped' }>;
@@ -65,8 +65,8 @@ describe('the Benchmark is playable with the real controls', () => {
     expect(onTruck.filter((d) => d.correct).map((d) => d.slotId).sort()).toEqual(truckTargets.map((s) => s.id).sort());
     expect(out.controls.forkStepsAt.truck).toBeGreaterThan(0);
     // At the belt's input, one press of F up to its slot on the table (docs/CONVEYOR.md, H1b), as at a rack's level 1,
-    // and one of V once backed out of it (H1c: never inside it).
-    expect(out.controls.forkStepsAt.beltIn).toBe(2);
+    // and one of V once backed out of it (H1c: never inside it), for each of its two boxes.
+    expect(out.controls.forkStepsAt.beltIn).toBe(4);
     expect(out.controls.forkStepsAt.beltOut).toBe(0);
     expect(out.controls.forkStepsAt.rack + out.controls.forkStepsAt.truck + out.controls.forkStepsAt.beltIn).toBe(out.controls.forkSteps);
     expect(onTruck.every((d) => d.zoneId === null && d.recipeLength === 1)).toBe(true);
@@ -74,21 +74,24 @@ describe('the Benchmark is playable with the real controls', () => {
     // Everything lit at the end: the last box placed (set down, or brought in by the belt) completes the last target.
     const lit = out.events.filter((e): e is Dropped | Delivered => (e.type === 'boxDropped' || e.type === 'beltDelivered') && e.correct);
     expect(lit.at(-1)).toMatchObject({ satisfiedCount: TARGETS, total: TARGETS });
-    // The conveyor belt (docs/CONVEYOR.md): the coral ✚ set down on its input rides into its end exit, which it lights;
-    // the drop counts as the move, the ride as none.
+    // The conveyor belt (docs/CONVEYOR.md): the coral ◆ set down on its input turns off into its side exit (H3); then the
+    // coral ✚ goes on to its end exit. Each lights it; the drop counts as the move, the ride as none.
     const [belt] = level.conveyors!;
     const ride = deliveries(out.events);
-    expect(ride).toHaveLength(1);
-    expect(ride[0]).toMatchObject({ conveyorId: belt.id, slotId: `${belt.output}:0:1`, skin: 'beltOut', correct: true });
-    expect(ride[0]).not.toHaveProperty('wrongTarget');
+    expect(ride.map((d) => d.slotId)).toEqual([belt.exits![0].unit, belt.output].map((id) => `${id}:0:1`));
+    for (const d of ride) {
+      expect(d).toMatchObject({ conveyorId: belt.id, skin: 'beltOut', correct: true });
+      expect(d).not.toHaveProperty('wrongTarget');
+    }
+    expect(out.events.filter((e) => e.type === 'beltDiverted')).toEqual([{ type: 'beltDiverted', conveyorId: belt.id, boxId: ride[0].boxId, slotId: ride[0].slotId }]);
     const ontoBelt = drops(out.events).filter((d) => d.skin === 'beltIn');
-    expect(ontoBelt).toEqual([expect.objectContaining({ boxId: ride[0].boxId, slotId: `${belt.input}:0:1`, level: 1, correct: false, recipeLength: 0 })]);
+    expect(ontoBelt).toEqual(ride.map((d) => expect.objectContaining({ boxId: d.boxId, slotId: `${belt.input}:0:1`, level: 1, correct: false, recipeLength: 0 })));
     expect(ontoBelt[0]).not.toHaveProperty('wrongTarget'); // a belt's input is «libre»
     const started = out.events.findIndex((e) => e.type === 'beltStarted');
     expect(started).toBeGreaterThan(out.events.indexOf(ontoBelt[0]));
     expect(out.events.indexOf(ride[0])).toBeGreaterThan(started);
-    // Each box placed on its destiny locks there: it is never picked up again, and every target is lit once (the end
-    // exit by its delivery).
+    // Each box placed on its destiny locks there: it is never picked up again, and every target is lit once (the belt's
+    // exits by their deliveries).
     const placed = [...drops(out.events).filter((d) => d.correct), ...ride.filter((d) => d.correct)];
     expect(placed).toHaveLength(TARGETS);
     for (const d of placed) {
@@ -139,6 +142,36 @@ describe('the Benchmark\'s belt button (H2, docs/CONVEYOR.md; H2b: a pad on the 
     // The coral ✚ still ends at B, and the level completes once.
     expect(delivered.at(-1)).toMatchObject({ correct: true });
     expect(out.events.filter((e) => e.type === 'levelComplete')).toHaveLength(1);
+  });
+});
+
+describe('the Benchmark\'s side exit «coral» (H3, docs/CONVEYOR.md)', () => {
+  const code = (color: 'coral', symbol: 'cross' | 'diamond') => boxCode({ color, symbol });
+  const start = stacksOf(grid, level);
+  const at = (box: string) => start.findIndex((stack) => stack.endsWith(box));
+  const [cross, diamond] = [at(code('coral', 'cross')), at(code('coral', 'diamond'))];
+  const [exit, side] = ['s1:0:1', 's2:0:1'].map((id) => grid.positionOfSlot(id));
+  /** The yellow ● in front of A, out of the way first (parked east). */
+  const clear = { from: grid.index(8, 3), drop: grid.index(10, 1) };
+  const deliveredTo = (events: readonly GameEvent[]) => deliveries(events).map((d) => `${d.slotId} ${d.correct ? 'ok' : 'no'}`);
+  const returned = (events: readonly GameEvent[]) => events.flatMap((e) => (e.type === 'beltButton' && e.accepted ? [e.fromSlotId] : []));
+
+  it.each([
+    ['60 fps', 1 / 60],
+    ['20 fps (Game dt clamp)', 1 / 20],
+  ] as const)('%s: its trap: the coral ✚ sent before the coral ◆ turns off there and buzzes; the button brings it back and the level still finishes', (_, dt) => {
+    const out = autopilot(level, dt, [clear, { from: cross, drop: side }]);
+    expect([out.note, out.solved]).toEqual(['', true]);
+    expect(deliveredTo(out.events)).toEqual(['s2:0:1 no', 's2:0:1 ok', 's1:0:1 ok']);
+    expect(returned(out.events)).toEqual(['s2:0:1']);
+    expect(out.snapshot.moves).toBe(out.moves);
+  });
+
+  it('both sent the wrong way round: the coral ◆ then goes on to B, wrong; the button brings back the ◆ first, the ✚ next', () => {
+    const out = autopilot(level, 1 / 60, [clear, { from: cross, drop: side }, { from: diamond, drop: exit }]);
+    expect([out.note, out.solved]).toEqual(['', true]);
+    expect(deliveredTo(out.events)).toEqual(['s2:0:1 no', 's1:0:1 no', 's2:0:1 ok', 's1:0:1 ok']);
+    expect(returned(out.events)).toEqual(['s1:0:1', 's2:0:1']);
   });
 });
 
