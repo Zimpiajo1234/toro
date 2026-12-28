@@ -276,9 +276,10 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   // last cell. All floor pieces, a table at FLOOR_BELT_LEVEL, or (T1) floor pieces or none, a ramp of RAMP_CELLS cells and
   // a ceiling run of one or more, at CEILING_BELT_LEVEL: its cells' heights follow from that order (beltCellHeights),
   // whether the raw level repeats them or not. On cells of its own (an obstacle for the body and the load); only under a
-  // ceiling cell something fits (T2, below): a zone, one box, a floor belt crossing or a side exit. Its side exits (H3: units of skin beltOut too, always with a cue) stand
-  // beside its floor cells, one per cell at most, each fed from the cell it touches: that cell and their belt order come from
-  // the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
+  // ceiling cell something fits (T2, below): a zone, one box, a floor belt crossing or its side exit. Its side exits (H3:
+  // units of skin beltOut too, always with a cue) stand beside its floor cells or its ceiling ones (T3: up there, solid
+  // down to the floor), never a ramp's, one per cell at most, each fed from the cell it touches: that cell and their belt
+  // order come from the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
   // (H2b), driven onto from a free floor cell beside it and pressed standing on it, never an obstacle, where nothing
   // starts and no unit is loaded from (checked once every obstacle is known).
   const conveyors: LevelConveyor[] = arr(r.conveyors, 'conveyors').map((c, i) => {
@@ -321,9 +322,9 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   const pads = new Map<string, number>();
   /** The belt whose ceiling run passes over each cell (by its cell key, T2) and the way it runs: nothing that stands. */
   const overhead = new Map<string, { belt: number; alongX: boolean }>();
-  /** The same for the belts' floor pieces, and the cells of their side exits. */
+  /** The same for the belts' floor pieces, and the cells of the side exits off them. */
   const floorBelts = new Map<string, { belt: number; alongX: boolean }>();
-  const sideExitCells = new Set<string>();
+  const lowExitCells = new Set<string>();
   /** Where the forklift's body never goes: a floor-standing obstacle, or a ceiling run over the cell. */
   const solidAt = (k: string) => blocked.has(k) || overhead.has(k);
   /** The base level a belt gives each of its units (by unit index): its height there. */
@@ -365,8 +366,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       if (cell < 0) fail(`${where} "${exit.unit}" touches no side of its belt: a side exit stands right beside one of its belt cells`);
       if (exit.cell >= 0 && exit.cell !== cell) fail(`${where}.cell must be ${cell}: "${exit.unit}" stands beside that belt cell`);
       const { x, z, piece } = belt.cells[cell];
-      if (piece !== 'suelo')
-        fail(`${names[u]} stands beside the ${piece} piece at ${x},${z}: side exits open off floor pieces («suelo») only so far`);
+      if (piece === 'rampa') fail(`${names[u]} stands beside the rampa piece at ${x},${z}: side exits open off level pieces («suelo», «techo»), never off a ramp`);
       const toBelt = FACINGS.find((f) => units[u].x + FACING_X[f] === x && units[u].z + FACING_Z[f] === z)!;
       if (units[u].access.kind !== 'belt' || units[u].access.facing !== toBelt)
         fail(`${names[u]} must face ${toBelt}: a side exit takes its box from the belt cell beside it`);
@@ -380,7 +380,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       if (sides[j].cell === sides[j - 1].cell)
         fail(`${name} has two side exits at its belt cell ${x},${z} ("${sides[j - 1].unit}" and "${sides[j].unit}"): one per belt cell, or their order would be undefined`);
     }
-    for (const { u } of sides) sideExitCells.add(cellKey(units[u]));
+    // Only a low one fits under a ceiling run: off a ceiling cell (T3) it stands as high as the run itself.
+    for (const { u, cell } of sides) if (belt.cells[cell].piece === 'suelo') lowExitCells.add(cellKey(units[u]));
     if (sides.length > 0) belt.exits = sides.map(({ unit, cell }) => ({ unit, cell }));
     for (const cell of belt.cells) {
       const k = cellKey(cell);
@@ -418,7 +419,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     if (!blocked.has(k)) continue;
     const under = floorBelts.get(k);
     if (under && under.alongX === alongX) fail(`conveyors[${i}] runs along conveyors[${under.belt}] at ${k}: a ceiling run only crosses over a floor belt, from side to side`);
-    if (!under && !sideExitCells.has(k)) fail(`conveyors[${i}] overlaps another obstacle at ${k}`);
+    if (!under && !lowExitCells.has(k)) fail(`conveyors[${i}] overlaps another obstacle at ${k}`);
   }
   units.forEach((unit, u) => {
     if ((unit.skin === 'beltIn' || unit.skin === 'beltOut') && !beltOfUnit.has(u))

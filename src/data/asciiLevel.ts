@@ -1561,17 +1561,18 @@ class LevelParser {
 
   /**
    * The side exits on the map (docs/CONVEYOR.md H3), into their belts (`sides`, in belt order): each beside a cell of its
-   * belt, the one it touches, or, touching two, the one its id names («cinta salida (c2): azul»); one per belt cell.
+   * belt, the one it touches, or, touching two, the one its id names («cinta salida (c2): azul»); one per belt cell. One
+   * under a ceiling run («cinta techo + cinta salida») is a floor belt's: what passes over it does not touch it.
    */
   private readSideExits(ends: readonly BeltRead['input'][], belts: readonly BeltRead[], cellPos: (x: number, z: number) => Pos): void {
     for (const end of ends) {
       const spec = end.def.beltEnd!;
       const here = cellPos(end.x, end.z);
       const cellIn = (belt: BeltRead) => belt.cells.findIndex((c) => Math.abs(c.x - end.x) + Math.abs(c.z - end.z) === 1);
-      // A ceiling run passes over it without touching it; alone beside one, validateLevel says why it cannot be there.
       const beside = belts.filter((belt) => cellIn(belt) >= 0);
-      const low = beside.filter((belt) => belt.cells[cellIn(belt)].def.beltCell!.piece !== 'techo');
-      const touching = low.length > 0 ? low : beside;
+      const touching = end.def.underCeiling ? beside.filter((belt) => belt.cells[cellIn(belt)].def.beltCell!.piece !== 'techo') : beside;
+      if (touching.length === 0 && beside.length > 0)
+        this.fail(here, `esta salida lateral («${end.def.char}») va debajo de una cinta de techo, así que es de una cinta de suelo, y no toca el lado de ninguna (una salida de la propia cinta de techo va a su lado, no debajo: «cinta salida: azul»)`);
       if (touching.length === 0)
         this.fail(here, `esta salida lateral de cinta («${end.def.char}») no toca el lado de ninguna cinta: va pegada a un lado de una casilla «cinta» (no de su entrada ni de su salida final)`);
       const ids = touching.map((belt) => `«${belt.id}»`).join(' y ');
@@ -2145,11 +2146,11 @@ function explainValidation(message: string, ctx: ValidationContext): { pos: Pos;
     return { pos: ctx.cell(Number(m[1]), Number(m[2])), reason: 'una cinta de suelo pasa por debajo de una de techo cruzándola, de lado a lado, nunca a lo largo de ella: gira una de las dos o sepárala' };
   if ((m = /^stack at (\d+),(\d+) is under the ceiling run/.exec(message)))
     return { pos: ctx.cell(Number(m[1]), Number(m[2])), reason: 'debajo de una cinta de techo cabe una sola caja (una segunda encima toparía con la cinta)' };
-  if ((m = /^beltExits\[(\d+)\] stands beside the (rampa|techo) piece/.exec(message))) {
+  if ((m = /^beltExits\[(\d+)\] stands beside the rampa piece/.exec(message))) {
     const exit = ctx.units.beltOut[Number(m[1])];
     return {
       pos: exit?.cell ?? ctx.title,
-      reason: `las salidas laterales ${m[2] === 'rampa' ? 'no van en la rampa' : 'en el techo llegan más adelante'}: por ahora «${exit?.def.char ?? '?'}» va pegada a una casilla de suelo de su cinta`,
+      reason: `una salida lateral no va en la rampa: la caja se desvía a una bandeja a nivel, y ahí la cinta está en cuesta; pon «${exit?.def.char ?? '?'}» al lado de una casilla de suelo o de techo de su cinta`,
     };
   }
   if ((m = /^conveyors\[(\d+)\]\.button at (-?\d+),(-?\d+) has no free floor beside it/.exec(message)))
@@ -2249,7 +2250,9 @@ function beltEndText(unit: LevelStorage, level: Pick<LevelData, 'conveyors'>): s
     const cue = cueText(unit.columns[0]?.[0] ?? null);
     const belt = conveyorsOf(level)[index];
     if (!belt || !isSideExit(belt, unit.id)) return `cinta final: ${cue}`;
-    const touched = conveyorsOf(level).filter((c) => c.cells.some((cell) => cell.piece !== 'techo' && Math.abs(cell.x - unit.x) + Math.abs(cell.z - unit.z) === 1));
+    // As readSideExits counts them: under a ceiling run, the floor belts only.
+    const under = ceilingCellsOf(level).some((cell) => cell.x === unit.x && cell.z === unit.z);
+    const touched = conveyorsOf(level).filter((c) => c.cells.some((cell) => !(under && cell.piece === 'techo') && Math.abs(cell.x - unit.x) + Math.abs(cell.z - unit.z) === 1));
     return `cinta salida${touched.length > 1 ? ` (${belt.id})` : ''}: ${cue}`;
   }
   const id = conveyorsOf(level)[index]?.id;

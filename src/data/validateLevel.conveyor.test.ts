@@ -329,19 +329,50 @@ describe('validateLevel: belts with a ramp and a ceiling run (T1)', () => {
     for (const [pieces, message] of cases) expect(fails(climbing(pieces)), pieces.join(' ')).toBe(message);
   });
 
-  it('a height that is not the piece\'s, and a side exit off the ramp or the ceiling, are refused; off a floor cell it is fine', () => {
+  it('a height that is not the piece\'s, and a side exit off the ramp, are refused; off a floor cell or a ceiling one (T3) it is fine, at that cell\'s height', () => {
     const wrong = climbing([S, R, R, T]);
     cells(wrong)[2].height = 2;
     expect(fails(wrong)).toBe('conveyors[0].cells[2] has height 2: that rampa piece is at level 1.5');
     const withExit = (z: number) => {
       const raw = climbing([S, R, R, T]);
-      units(raw).push({ skin: 'beltOut', x: 1, z, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'mint' }]] });
+      units(raw).push({ skin: 'beltOut', x: 1, z, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'lavender' }]] });
       belt(raw).exits = [{ unit: 's2', cell: 4 - z }];
-      return fails(raw);
+      (raw.boxes as Raw[]).push({ id: 'b3', color: 'lavender', symbol: 'square', x: 5, z: 4 });
+      return raw;
     };
-    expect(withExit(4)).not.toMatch(/stands beside/);
-    for (const [z, piece] of [[3, R], [2, R], [1, T]] as const)
-      expect(withExit(z)).toBe(`beltExits[1] stands beside the ${piece} piece at 0,${z}: side exits open off floor pieces («suelo») only so far`);
+    for (const [z, height] of [[4, 1], [1, 2]] as const) {
+      const lvl = validateLevel(withExit(z), 'x');
+      expect(lvl.storage!.find((u) => u.id === 's2')!.baseLevel).toBe(height);
+      expect(lvl.conveyors![0].exits).toEqual([{ unit: 's2', cell: 4 - z }]);
+      expect(validateLevel(structuredClone(lvl), 'x')).toStrictEqual(lvl);
+    }
+    for (const z of [3, 2])
+      expect(fails(withExit(z))).toBe(`beltExits[1] stands beside the rampa piece at 0,${z}: side exits open off level pieces («suelo», «techo»), never off a ramp`);
+    // Up there, at the height of its belt, whatever the raw level says.
+    const low = withExit(1);
+    units(low)[2].baseLevel = 1;
+    expect(fails(low)).toMatch(/^beltExits\[1\]\.baseLevel must be 2/);
+  });
+
+  it('nothing stands under a high side exit (T3): solid down to the floor, like the high end one', () => {
+    const high = () => {
+      const raw = climbing([S, R, R, T]);
+      units(raw).push({ skin: 'beltOut', x: 1, z: 1, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'lavender' }]] });
+      belt(raw).exits = ['s2'];
+      (raw.boxes as Raw[]).push({ id: 'b3', color: 'lavender', symbol: 'square', x: 5, z: 4 });
+      return raw;
+    };
+    expect(fails(high())).toBeNull();
+    const at = { x: 1, z: 1 };
+    const box = high();
+    Object.assign((box.boxes as Raw[])[0], at);
+    const zone = high();
+    Object.assign((zone.zones as Raw[])[0], at);
+    const plant = high();
+    (plant.decor as Raw).plants = [at];
+    const start = high();
+    Object.assign(start.forklift as Raw, at);
+    for (const raw of [box, zone, plant, start]) expect(fails(raw)).not.toBeNull();
   });
 
   it('nothing stands on or under the ramp or the high exit; under the ceiling run (T2) one box, or a zone for one, and nothing else', () => {

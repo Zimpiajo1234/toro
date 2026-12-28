@@ -91,7 +91,7 @@ export function beltUnitsOf(
 /**
  * The levels a belt's input, end exit and side exits (in belt order) stand at: the height of the belt cell next to each
  * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL; with a ramp and a
- * ceiling run (T1), the end exit up there, CEILING_BELT_LEVEL.
+ * ceiling run (T1), the end exit up there, CEILING_BELT_LEVEL, and so is a side exit off its ceiling run (T3).
  */
 export function beltEndLevels(conveyor: Pick<LevelConveyor, 'cells' | 'exits'>): { input: number; output: number; exits: number[] } {
   const cells = conveyor.cells;
@@ -134,8 +134,8 @@ export const UNDER_CEILING_STACK = 1;
 /**
  * Every ceiling cell of the level (none → an empty list), belt by belt, from its input on: the one place that says which
  * cells have something over them. Over plain floor the forklift's body never goes in, but its low forks reach in, empty
- * or loaded; over a belt or its side exit the cell is as solid as they are. A ramp and a high end exit are none of
- * these: solid down to the floor, for good.
+ * or loaded; over a belt or its side exit the cell is as solid as they are. A ramp and the high exits, the end one and
+ * the side ones (T3), are none of these: solid down to the floor, for good.
  */
 export function ceilingCellsOf(level: Pick<LevelData, 'conveyors' | 'storage'>): CeilingCell[] {
   const belts = conveyorsOf(level);

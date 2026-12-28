@@ -96,13 +96,42 @@ describe('belts with a ramp and a ceiling run in the .level format', () => {
     expect(errorOf(source)).toEqual({ ...at(0, 2), reason: expect.stringMatching(/^la cinta que sale de la entrada «A» se acaba aquí sin salida final/) });
   });
 
-  it('a side exit off the ramp or the ceiling: later, at the exit; off its floor cell, read', () => {
-    const legend = [...LEGEND.slice(0, 2), `${LEGEND[2]}   E = cinta salida: menta`];
-    const withExit = (z: number) => text(['B....1.', '-......', '/......', '/......', '~......', 'A..a.b.', '...^...'].map((row, r) => (r === z ? `${row[0]}E${row.slice(2)}` : row)), legend);
-    expect(errorOf(withExit(3))).toEqual({ ...at(1, 3), reason: expect.stringMatching(/^las salidas laterales no van en la rampa: por ahora «E» va pegada a una casilla de suelo/) });
-    expect(errorOf(withExit(1))).toEqual({ ...at(1, 1), reason: expect.stringMatching(/^las salidas laterales en el techo llegan más adelante: por ahora «E»/) });
+  it('a side exit off the ramp is refused at the exit, saying why; off its floor cell or its ceiling one (T3), read and written back', () => {
+    const legend = [LEGEND[0], `${LEGEND[1]}     c = caja lavanda ■`, `${LEGEND[2]}   E = cinta salida: lavanda`];
+    const withExit = (z: number) => text(['B....1.', '-......', '/......', '/......', '~......', 'A..a.b.', '...^..c'].map((row, r) => (r === z ? `${row[0]}E${row.slice(2)}` : row)), legend);
+    expect(errorOf(withExit(3))).toEqual({ ...at(1, 3), reason: expect.stringMatching(/^una salida lateral no va en la rampa: .*pon «E» al lado de una casilla de suelo o de techo de su cinta/) });
+    for (const [z, height] of [[4, 1], [1, 2]] as const) {
+      const { level } = parseLevel(withExit(z), 'x.level');
+      expect(level.storage!.find((u) => u.id === 's2')).toMatchObject({ x: 1, z, baseLevel: height });
+      const canonical = formatLevel(withExit(z), 'x.level');
+      expect(formatLevel(canonical, 'x.level')).toBe(canonical);
+      expect(parseLevel(canonical, 'x.level').level).toStrictEqual(level);
+    }
   });
 
+});
+
+describe('a side exit between a ceiling run and another belt (T3)', () => {
+  /** Two belts north, c1 up to the ceiling along x = 0 and c2 on the floor along x = 2, and `E` between them at (1,1). */
+  const between = (exit: string, z = 1) =>
+    text(['B.D..1.', '-.~....', '/.~....', '/.~....', 'A.C....', '..a.b..', '..^.c.d'].map((row, r) => (r === z ? `${row[0]}E${row.slice(2)}` : row)), [
+      LEGEND[0],
+      `${LEGEND[1]}     c = caja lavanda ■     d = caja coral ✚`,
+      `A C = cinta entrada   B = cinta final: azul   D = cinta final: coral   E = ${exit}   ~ = cinta   / = cinta rampa   - = cinta techo`,
+    ]);
+
+  it('touches both: it says of which by its id, the ceiling one included, and its id is written back', () => {
+    expect(errorOf(between('cinta salida: lavanda'))).toMatchObject({ reason: expect.stringMatching(/id/) });
+    for (const [id, height] of [['c1', 2], ['c2', 1]] as const) {
+      const source = between(`cinta salida (${id}): lavanda`);
+      const { level } = parseLevel(source, 'x.level');
+      expect(conveyorsOf(level).find((c) => c.exits)!.id).toBe(id);
+      expect(level.storage!.find((u) => u.x === 1)!.baseLevel).toBe(height);
+      const canonical = formatLevel(source, 'x.level');
+      expect(canonical).toContain(`cinta salida (${id}): lavanda`);
+      expect(parseLevel(canonical, 'x.level').level).toStrictEqual(level);
+    }
+  });
 });
 
 describe('what stands under a ceiling run in the .level format («cinta techo + …», T2)', () => {
@@ -183,5 +212,8 @@ describe('what stands under a ceiling run in the .level format («cinta techo + 
     expect(ceilingCellsOf(level)).toContainEqual({ x: 4, z: 1, under: 'exit' });
     expect(conveyorsOf(level)[0].exits).toEqual([{ unit: 's3', cell: 0 }]);
     expect(canonical).toMatch(/[A-Z] = cinta techo \+ cinta salida: menta/);
+    // Under a ceiling run and beside no floor belt: nobody feeds it (the belt over it does not touch it).
+    const alone = crossing(['...B......', 'G-E%--//D.', '...A......', '..........', '.a.c.b.^..'], [`${CROSS[0]}    c = caja menta ▲`, `${CROSS[1]}   E = cinta techo + cinta salida: menta`]);
+    expect(errorOf(alone.replace('G-E%', 'GE-%'))).toMatchObject({ reason: expect.stringMatching(/^esta salida lateral \(«E»\) va debajo de una cinta de techo, así que es de una cinta de suelo, y no toca el lado de ninguna/) });
   });
 });

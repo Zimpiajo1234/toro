@@ -115,7 +115,7 @@ interface Route {
   readonly path: Float64Array;
   /** Its turn off the belt; null to the end exit, straight on. */
   readonly turn: Turn | null;
-  /** The surface it climbs along (T1), when its way goes up the belt's ramp; null = level all the way. */
+  /** The surface it climbs along (T1), when its way goes up the belt's ramp (T3: into a high side exit too); null = level all the way. */
   readonly climb: BeltProfile | null;
   /** Length of the path (cells), the turn's corner rounded; up a ramp, along the surface. */
   readonly length: number;
@@ -168,7 +168,8 @@ interface Belt {
  * −1, its surface going back); at the input's centre the box rests again (ConveyorHost.returned).
  * On a belt with a ramp (T1) the run is the same, measured along the surface (core/beltProfile): how high the box rides
  * and how it tips are closed-form functions of the distance covered too, written into `state.ride` (BoxState.level stays
- * the level of the slot that holds the box), and the way back retraces them.
+ * the level of the slot that holds the box), and the way back retraces them. A side exit off its ceiling run (T3) is both
+ * at once: up the ramp, then round the turn up there.
  * Deterministic: a run's position is a closed-form function of the time since it started (sine-eased ramps, a cruise),
  * so 60 and 20 fps go through the same states, the arrival differing by less than a frame. Allocates nothing per frame.
  */
@@ -198,11 +199,11 @@ export class ConveyorSystem {
         });
         let length = 0;
         for (let i = 1; i < cells.length; i++) length += Math.hypot(path[2 * i] - path[2 * i - 2], path[2 * i + 1] - path[2 * i - 1]);
+        // Up the ramp to the end exit and to a side exit off the ceiling run (T3); one off a floor cell comes before it.
+        const climb = r < sides && conveyor.cells[sideExitsOf(conveyor)[r].cell].piece !== 'techo' ? null : profile;
+        if (climb) length += rampExtra(climb);
         const turn = r < sides ? turnOf(path, length) : null;
         if (turn) length += turn.end - turn.start - 2 * turn.radius;
-        // The ramp comes after every side exit: only the way to the end exit goes up it.
-        const climb = r < sides ? null : profile;
-        if (climb) length += rampExtra(climb);
         const ramp = CONVEYOR.rampSec;
         // A run: sine-eased up to its peak speed over rampSec (covering peak · ramp / 2), a cruise, and the same ease down.
         const peak = ramp > 0 ? Math.min(CONVEYOR.speed, length / ramp) : CONVEYOR.speed;
@@ -360,8 +361,11 @@ export class ConveyorSystem {
       // as the box turns off it (and, running back, picks up as it turns in).
       s.travel += turn ? beltTravel(turn, along) - beltTravel(turn, back ? length - before : before) : s.direction * (covered - before);
       s.progress = length > 0 ? along / length : back ? 0 : 1;
-      if (turn && along > turn.start) placeOnTurn(turn, along, boxes[b.box]);
-      else this.place(b.route, b.ride ? this.lieAt(b, b.ride, along) : along, boxes[b.box]);
+      if (turn && along > turn.start) {
+        // Right past the crest its back still rocks over it (T3): it lies as far along the belt as it has gone.
+        if (b.ride) this.lieAt(b, b.ride, beltTravel(turn, along));
+        placeOnTurn(turn, along, boxes[b.box]);
+      } else this.place(b.route, b.ride ? this.lieAt(b, b.ride, along) : along, boxes[b.box]);
       if (turn && !back && before < turn.start && covered >= turn.start) host.diverted(i);
       if (b.elapsed < runSec) continue;
       const box = b.box;
@@ -444,7 +448,8 @@ export class ConveyorSystem {
 }
 
 /**
- * The turn of a route whose path (world x, z of each cell centre, `length` cells long corner to corner) leaves the belt
+ * The turn of a route whose path (world x, z of each cell centre, `length` cells long corner to corner, up a ramp along
+ * the surface) leaves the belt
  * at its last cell but one: a quarter circle of CONVEYOR.turnRadius round that corner, from the belt's direction to the
  * exit's.
  */
