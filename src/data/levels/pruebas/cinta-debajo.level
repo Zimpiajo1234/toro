@@ -1,0 +1,24 @@
+# 905 · Debajo de la cinta de techo de prueba
+id: cinta-debajo-prueba
+limit: 2
+dificultad: movimientos=3, extra=0, repartos=1, cinta=1
+nota: Nivel de prueba (docs/CONVEYOR.md, T2), fuera del juego: ni el registro ni npm run levels leen src/data/levels/pruebas/. Lo usa src/integration/conveyorUnderFixture.test.ts.
+nota: La cinta va de A (3,6) a B (3,0), en alto: la rampa (dos casillas) y tres de techo. Bajo el techo, en el suelo, el coral ■ en (3,2) y la zona menta en (3,3): la carretilla no cabe, pero mete las púas bajas desde el oeste o el este.
+nota: Reparto único: el azul ● a B, el menta ▲ a la zona menta y el coral ■ a la zona coral. 3 movimientos, en cualquier orden. Limit 2, pero bajo el techo solo cabe una caja.
+
+  0123456
+0 p..B..p
+1 ...-...
+2 ...c...
+3 ...2...
+4 .../...
+5 .../...
+6 ...Ao..
+7 .......
+8 .a...b.
+9 1..^...
+
+1 = zona coral                  2 = cinta techo + zona menta
+a = caja azul ●                 b = caja menta ▲                c = cinta techo + caja coral ■
+A = cinta entrada               B = cinta final: azul ●         / = cinta rampa
+- = cinta techo                 o = cinta botón

@@ -948,13 +948,13 @@ export class GameState {
    * not while it lifts a floor box there), from level 0 up to its top slot (below a unit's base level, its solid face:
    * a belt's table), never through a board (a load inside a rack slot keeps its level), never through a solid base (the
    * empty tines or a load reaching over a belt's table, or the empty tines in its base from a side, H2c: the rig backs
-   * out first) and never down into the boxes of a stack (a truck bed) the load is over.
+   * out first), never under a ceiling run (T2: the same) and never down into the boxes of a stack (a truck bed) the load is over.
    */
   private stepForkLevel(step: -1 | 1): void {
     const engaged = this.engaged;
     if (engaged < 0 || !this.atColumn()) return;
     if (this.grid.columns[engaged].support === 'shelves' && this.loadInOpening()) return;
-    if (this.forksOverSolid() >= 0 || this.tinesInSolid()) return;
+    if (this.forksOverSolid() >= 0 || this.tinesInSolid() || this.forksUnderCeiling()) return;
     const level = clamp(this.forkLevel + step, 0, this.grid.topLevel(engaged));
     if (level === this.forkLevel || this.sinksIntoStack(engaged, level)) return;
     this.forkLevel = level;
@@ -1204,7 +1204,8 @@ export class GameState {
    * Discrete targets, reached at a steady rate that is slower the higher the forks go (always 0 in classic levels).
    * Never below what clearLevel asks for, so neither the load nor the empty forks sink into a stack, never below a
    * solid base the forks reach over (a belt's table: forksOverSolid), even once the level is complete, and never up
-   * while the empty tines are in a solid base below its top (tinesInSolid, H2c).
+   * while the empty tines are in a solid base below its top (tinesInSolid, H2c) or the forks under a ceiling run
+   * (forksUnderCeiling, T2).
    */
   private stepForkHeight(dt: number): void {
     const snap = this.snapshot;
@@ -1219,9 +1220,28 @@ export class GameState {
       else target = snap.hint.targetBoxId ? this.pickLevel : this.clearLevel(false);
     }
     target = Math.max(target, this.forksOverSolid());
-    if (target > f.forkHeight && this.tinesInSolid()) target = f.forkHeight;
+    if (target > f.forkHeight && (this.tinesInSolid() || this.forksUnderCeiling())) target = f.forkHeight;
     if (target === f.forkHeight || !(dt > 0)) return;
     f.forkHeight = approach(f.forkHeight, target, this.forkRate(Math.max(f.forkHeight, target)) * dt);
+    this.world.setForksRaised(f.forkHeight > SOLID_TOP_EPSILON);
+  }
+
+  /**
+   * The forks reach in under a ceiling run (docs/CONVEYOR.md T2): the carried load (its collider) or the empty tines
+   * (their circle). They are down there (raised ones meet it: CollisionWorld `ceilings`) and never rise until the rig
+   * backs out, so nothing ever comes up through the belt.
+   */
+  private forksUnderCeiling(): boolean {
+    if (!this.world.hasCeilings) return false;
+    const f = this.snapshot.forklift;
+    const { forkReach, carriedBoxRadius } = this.config.forklift;
+    const carrying = this.carriedIndex >= 0;
+    const ahead = carrying ? forkReach : this.tineAhead;
+    return this.world.underCeiling(
+      f.pos.x + Math.sin(f.heading) * ahead,
+      f.pos.z + Math.cos(f.heading) * ahead,
+      carrying ? carriedBoxRadius : this.tineRadius,
+    );
   }
 
   /** Fork climb speed (levels / s) toward `level`. */
@@ -1274,6 +1294,8 @@ export class GameState {
         const heading = forklift.heading + m.turn * t;
         fork.x = forklift.pos.x + m.dirX * travel + Math.sin(heading) * reach;
         fork.z = forklift.pos.z + m.dirZ * travel + Math.cos(heading) * reach;
+        // A ceiling run on the way (T2): the forks go in under it low, or stop at it; never up for a stack beyond it.
+        if (this.world.hasCeilings && this.world.underCeiling(fork.x, fork.z, this.config.forklift.carriedBoxRadius)) break;
         // Right now a load collider merely resting against a stack (e.g. just picked up beside it) does not lift
         // the forks: only a load over it, or the drawn box overlapping it, does. Ahead, touching counts.
         if (this.loadNear(fork.x, fork.z, heading, b.pos, k > 0 || over || !carrying)) {

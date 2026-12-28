@@ -29,7 +29,7 @@ import {
 } from '../core/types';
 import { FACING_X, FACING_Z, runsAlongX } from '../core/racks';
 import { RAMP_CELLS, beltCellHeights } from '../core/beltProfile';
-import { conveyorOfUnit, conveyorsOf, isSideExit } from '../core/conveyors';
+import { ceilingCellsOf, conveyorOfUnit, conveyorsOf, isSideExit } from '../core/conveyors';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, cellOf, frontOf, storageOf } from '../core/storage';
 import { DifficultySyntaxError, formatTargets, parseTargets, type DifficultyTarget } from './difficulty';
 import { validateLevel } from './validateLevel';
@@ -190,6 +190,8 @@ const HEADER_LIST = 'id, limit, tema, ventanas, rumbo, dificultad o nota';
 const ELEMENTS = ['caja', 'pila', 'zona', 'estantería', 'camión', 'cinta', 'planta'];
 /** A conveyor belt's legend entries (docs/CONVEYOR.md): its input, its cells and its end exit. */
 const BELT_EXAMPLE = '«A = cinta entrada», «~ = cinta» y «B = cinta final: azul ●»';
+/** What fits under a ceiling cell (T2), for the messages. */
+const UNDER_CEILING_LIST = 'cabe una caja («cinta techo + caja azul»), una zona, una cinta de suelo que la cruza («cinta techo + cinta») o una salida lateral («cinta techo + cinta salida: azul»)';
 /** A belt's side exit (H3): beside one of its cells, always with a cue. */
 const BELT_SIDE_EXAMPLE = '«1 = cinta salida: azul»';
 /** The words of a side exit: «cinta salida: azul», «cinta desvío: azul», «belt exit: blue». */
@@ -211,6 +213,8 @@ const BELT_PIECE_WORDS: Readonly<Record<string, ConveyorPiece>> = {
  */
 const BELT_PIECE_CHARS: Readonly<Record<ConveyorPiece, string>> = { suelo: '~', rampa: '/', techo: '-' };
 const TOUCHING_BELT_CHARS = '_';
+/** The map character of a floor belt crossing under a ceiling run in the canonical form (T2). */
+const CROSSING_CHARS = '%';
 /** The map characters of the belts' buttons in the canonical form (H2), in order (a level without buttons takes none). */
 const BUTTON_CHARS = 'oO';
 const RACK_EXAMPLE = '«a = estantería frente sur: azul / ▲ + caja coral / libre»';
@@ -402,6 +406,11 @@ interface LegendDef {
   beltEnd?: BeltEndSpec;
   /** A conveyor belt's cell: its piece. */
   beltCell?: { piece: ConveyorPiece };
+  /**
+   * «cinta techo + …» (T2): a ceiling cell passes over this character's cells, and the rest of the entry (a zone, a box,
+   * `beltCell` a floor piece or `beltEnd` a side exit) is what stands under it. A bare «cinta techo» is a `beltCell`.
+   */
+  underCeiling?: true;
   /** A conveyor belt's button (H2): the id of its belt, when it names one. */
   beltButton?: { id?: string; idPos?: Pos };
 }
@@ -562,6 +571,8 @@ class LevelParser {
     const beltCells = new Map<string, Set<number>>();
     /** The cells of each belt button character (H2). */
     const buttonCells = new Map<string, Set<number>>();
+    /** The cells a ceiling run passes over with something under it (T2: «cinta techo + …»), and their characters. */
+    const covered = new Map<number, LegendDef>();
     const plants: { x: number; z: number; variant?: number }[] = [];
     const cellsOf = new Map<string, { x: number; z: number }[]>();
     for (let z = 0; z < depth; z++) {
@@ -579,6 +590,7 @@ class LevelParser {
         const def = ch === '#' ? null : defs.get(ch);
         if (def === undefined)
           this.fail(cellPos(x, z), `«${ch}» no está en la leyenda: defínelo debajo del mapa, p. ej. «${ch} = caja azul»`);
+        if (def?.underCeiling) covered.set(z * width + x, def);
         if (def === null || def.shelfTiers !== undefined) {
           const set = shelfCells.get(ch) ?? new Set<number>();
           set.add(z * width + x);
@@ -665,7 +677,7 @@ class LevelParser {
     const originsBySkin = Object.fromEntries(STORAGE_SKIN_ORDER.map((skin) => [skin, [] as UnitOrigin[]])) as Record<StorageSkin, UnitOrigin[]>;
     // Conveyor belts (docs/CONVEYOR.md): read off the map first; their inputs and end exits are storage units of their
     // own skins (beltIn, beltOut), placed below in STORAGE_SKIN_ORDER like every other unit.
-    const belts = this.readBelts(legendOrder, beltCells, width, depth, cellPos);
+    const belts = this.readBelts(legendOrder, beltCells, covered, width, depth, cellPos);
     const beltUnitIds: { input: string; output: string; sides: string[] }[] = belts.map(() => ({ input: '', output: '', sides: [] }));
     // Their buttons (H2): each on the belt its id names (the only belt, without one).
     const buttons = this.readButtons(legendOrder, buttonCells, belts, width, cellPos);
@@ -1269,8 +1281,8 @@ class LevelParser {
 
   /**
    * A conveyor belt's legend entry (docs/CONVEYOR.md): «cinta» or «cinta suelo | rampa | techo» (a belt cell: the floor
-   * piece unless another is named; T2 will write what stands under a ceiling cell after a «+», refused for now), «cinta entrada [(id)]» (its input,
-   * «libre»), «cinta final [(id)]: pista» (its end exit: «libre», a colour, a symbol or both, like a storage level),
+   * piece unless another is named; after a «+», what stands under a ceiling cell: readUnderCeiling), «cinta entrada [(id)]»
+   * (its input, «libre»), «cinta final [(id)]: pista» (its end exit: «libre», a colour, a symbol or both, like a storage level),
    * «cinta salida [(id)]: pista» (a side exit, H3: a colour, a symbol or both, never «libre»; the id of its belt when it
    * touches two) or «cinta botón [(id)]» (its button, H2: the id of its belt, which a level with one belt may leave out).
    * An end's id names the belt; belts start empty («+ caja» never goes there).
@@ -1284,8 +1296,10 @@ class LevelParser {
     if (word.kind !== 'word') this.fail(word.pos, `«${word.text}» sobra: una casilla de cinta es «cinta»; sus extremos, ${BELT_EXAMPLE}`);
     const piece = lookup(BELT_PIECE_WORDS, word.key);
     if (piece) {
-      if (piece === 'techo' && toks[2]?.kind === '+')
-        this.fail(toks[2].pos, 'poner algo debajo de una cinta de techo llega más adelante: por ahora no va nada debajo («- = cinta techo»)');
+      if (piece === 'techo' && toks[2]?.kind === '+') {
+        this.readUnderCeiling(def, toks.slice(3), toks[2]);
+        return;
+      }
       if (toks.length > 2) this.fail(toks[2].pos, `«${toks[2].text}» sobra: una casilla de cinta es «cinta ${word.text}», sin nada más`);
       def.beltCell = { piece };
       return;
@@ -1346,6 +1360,32 @@ class LevelParser {
   }
 
   /**
+   * What stands under a ceiling cell (T2), after the «+» of «cinta techo + …»: a zone, a box or both, a floor belt
+   * crossing («cinta») or a side exit of a floor belt («cinta salida: pista»). Nothing else fits, or has its place there.
+   */
+  private readUnderCeiling(def: Omit<LegendDef, 'char' | 'pos'>, toks: Tok[], plus: Tok): void {
+    if (toks.length === 0) this.fail(plus.pos, `falta qué hay debajo de la cinta de techo después del «+»: ${UNDER_CEILING_LIST}`);
+    const [head, word] = toks;
+    if (head.kind === 'word' && BELT_HEADS.has(head.key)) {
+      const crossing = !word || (word.kind === 'word' && lookup(BELT_PIECE_WORDS, word.key) === 'suelo');
+      if (!crossing && !(word.kind === 'word' && BELT_SIDE_WORDS.has(word.key)))
+        this.fail(word.pos, `debajo de una cinta de techo, de otra cinta solo van sus casillas de suelo («cinta techo + cinta») o una salida lateral («cinta techo + cinta salida: azul»)`);
+    } else if (head.kind !== 'word' || (head.key !== 'caja' && head.key !== 'zona')) {
+      this.fail(
+        head.pos,
+        head.kind === 'word' && head.key === 'pila'
+          ? 'debajo de una cinta de techo cabe una sola caja (una segunda encima toparía con la cinta): «cinta techo + caja azul»'
+          : `«${head.text}» no va debajo de una cinta de techo: ${UNDER_CEILING_LIST}`,
+      );
+    }
+    const other = toks.find((t, k) => k > 0 && toks[k - 1].kind === '+' && t.kind === 'word' && t.key === 'pila');
+    if (other) this.fail(other.pos, 'debajo de una cinta de techo cabe una sola caja (una segunda encima toparía con la cinta)');
+    this.readDescription(def, toks, plus.pos, '');
+    if ((def.zone?.recipe?.length ?? 1) > 1) this.fail(head.pos, 'una zona debajo de una cinta de techo pide una sola caja: una pila no cabe');
+    def.underCeiling = true;
+  }
+
+  /**
    * The conveyor belts on the map (docs/CONVEYOR.md): every connected group of one belt cell character is one belt's
    * run of cells, a straight line with its input («cinta entrada») just past one end and its end exit («cinta final»)
    * just past the other, in line; every input and end exit belongs to exactly one belt. A belt with a ramp mixes pieces
@@ -1356,6 +1396,7 @@ class LevelParser {
   private readBelts(
     legendOrder: readonly LegendDef[],
     beltCells: ReadonlyMap<string, ReadonlySet<number>>,
+    covered: ReadonlyMap<number, LegendDef>,
     width: number,
     depth: number,
     cellPos: (x: number, z: number) => Pos,
@@ -1377,11 +1418,13 @@ class LevelParser {
     /** The belt cells still to read (a map index → its character's entry). */
     const left = new Map<number, LegendDef>();
     for (const def of legendOrder) if (def.beltCell) for (const c of beltCells.get(def.char) ?? []) left.set(c, def);
+    /** The ceiling cells with something under them (T2): `left` holds their floor belt, if that is what it is. */
+    const above = new Map([...covered].map(([c, def]): [number, LegendDef] => [c, { char: def.char, pos: def.pos, beltCell: { piece: 'techo' } }]));
     const mixed: { input: End; exit: End; cells: BeltRead['cells']; facing: Facing }[] = [];
     for (const input of ends.values()) {
       if (input.def.beltEnd!.role !== 'entrada') continue;
       const walks = FACINGS.map((facing) => {
-        const walk = walkBelt(left, input, -FACING_X[facing], -FACING_Z[facing], width, depth);
+        const walk = walkBelt(left, above, input, -FACING_X[facing], -FACING_Z[facing], width, depth);
         const end = walk.cells.length > 0 ? ends.get(walk.past) : undefined;
         return { facing, cells: walk.cells, exit: end?.def.beltEnd!.role === 'final' ? end : undefined };
       });
@@ -1400,15 +1443,38 @@ class LevelParser {
         if (claimed.has(index)) this.fail(cellPos(end.x, end.z), `esta ${roleOf(end)} toca dos cintas: cada cinta lleva su propia entrada y su propia salida final`);
         claimed.set(index, found.length);
       }
-      for (const cell of belt.cells) left.delete(cell.z * width + cell.x);
+      for (const cell of belt.cells) (above.get(cell.z * width + cell.x) === cell.def ? above : left).delete(cell.z * width + cell.x);
       found.push(belt);
     }
+    // Every ceiling cell written over something is some belt's: its walk took it.
+    for (const c of above.keys())
+      this.fail(cellPos(c % width, Math.floor(c / width)), `por aquí no pasa ninguna cinta de techo: la casilla «${covered.get(c)!.char}» va en la línea recta de una cinta que sube por su rampa y llega a su salida final (${BELT_EXAMPLE})`);
+    /** The way the ceiling run over each covered cell goes (true: along x). */
+    const ceilingAlongX = new Map(found.flatMap((belt) => belt.cells.map((c) => [c.z * width + c.x, FACING_X[belt.facing] !== 0] as const)));
+    // A floor belt goes on under a ceiling run, crossing it from side to side (T2): that cell reads as the character it
+    // comes from or goes on to; alone between its two ends, as its own.
+    const readAs = new Map(left);
+    for (const [c, def] of left) {
+      if (!def.underCeiling) continue;
+      const step = ceilingAlongX.get(c) ? width : 1;
+      for (const way of [-step, step]) {
+        let n = c + way;
+        while (left.get(n)?.underCeiling && inLineOnMap(n - way, n, width)) n += way;
+        const next = inLineOnMap(n - way, n, width) ? left.get(n) : undefined;
+        if (next) {
+          readAs.set(c, next);
+          break;
+        }
+      }
+    }
+    /** Two neighbouring cells (map indices) of a floor belt: under a ceiling run, only across it. */
+    const joined = (a: number, b: number) => [a, b].every((c) => !left.get(c)?.underCeiling || (Math.abs(a - b) === 1) !== ceilingAlongX.get(c));
     /** The ends of the belts with a ramp are taken: a belt beside them does not count them as its own. */
     const taken = new Set(claimed.keys());
     for (const def of legendOrder) {
       if (!def.beltCell) continue;
-      const cells = new Set([...(beltCells.get(def.char) ?? [])].filter((c) => left.has(c)));
-      for (const group of groupsOf(cells, width, depth)) {
+      const cells = new Set([...left.keys()].filter((c) => readAs.get(c) === def));
+      for (const group of groupsOf(cells, width, depth, joined)) {
         const xs = group.map((c) => c % width);
         const zs = group.map((c) => Math.floor(c / width));
         const start = cellPos(Math.min(...xs), Math.min(...zs));
@@ -1429,7 +1495,7 @@ class LevelParser {
           ]) {
             const nx = x + dx;
             const nz = z + dz;
-            const end = nx >= 0 && nz >= 0 && nx < width && nz < depth ? ends.get(nz * width + nx) : undefined;
+            const end = nx >= 0 && nz >= 0 && nx < width && nz < depth && joined(c, nz * width + nx) ? ends.get(nz * width + nx) : undefined;
             if (end && !taken.has(nz * width + nx)) touching.push({ index: nz * width + nx, end, cell: c });
           }
         }
@@ -1458,7 +1524,7 @@ class LevelParser {
           claimed.set(t.index, found.length);
         }
         const facing = FACINGS.find((f) => FACING_X[f] === -dx && FACING_Z[f] === -dz)!;
-        found.push({ input: input.end, exit: exit.end, cells: group.map((_, k) => ({ x: fx + k * dx, z: fz + k * dz, def })), facing });
+        found.push({ input: input.end, exit: exit.end, cells: group.map((_, k) => ({ x: fx + k * dx, z: fz + k * dz, def: left.get((fz + k * dz) * width + fx + k * dx)! })), facing });
       }
     }
     for (const [index, end] of ends) {
@@ -1502,7 +1568,10 @@ class LevelParser {
       const spec = end.def.beltEnd!;
       const here = cellPos(end.x, end.z);
       const cellIn = (belt: BeltRead) => belt.cells.findIndex((c) => Math.abs(c.x - end.x) + Math.abs(c.z - end.z) === 1);
-      const touching = belts.filter((belt) => cellIn(belt) >= 0);
+      // A ceiling run passes over it without touching it; alone beside one, validateLevel says why it cannot be there.
+      const beside = belts.filter((belt) => cellIn(belt) >= 0);
+      const low = beside.filter((belt) => belt.cells[cellIn(belt)].def.beltCell!.piece !== 'techo');
+      const touching = low.length > 0 ? low : beside;
       if (touching.length === 0)
         this.fail(here, `esta salida lateral de cinta («${end.def.char}») no toca el lado de ninguna cinta: va pegada a un lado de una casilla «cinta» (no de su entrada ni de su salida final)`);
       const ids = touching.map((belt) => `«${belt.id}»`).join(' y ');
@@ -1751,6 +1820,7 @@ function structuredCloneDef(def: Omit<LegendDef, 'char' | 'pos'>): Omit<LegendDe
     ...(def.unit ? { unit: { ...def.unit, access: { ...def.unit.access }, columns: cloneColumns(def.unit.columns) } } : {}),
     ...(def.beltEnd ? { beltEnd: { ...def.beltEnd, ...(def.beltEnd.cue ? { cue: { ...def.beltEnd.cue } } : {}) } } : {}),
     ...(def.beltCell ? { beltCell: { ...def.beltCell } } : {}),
+    ...(def.underCeiling ? { underCeiling: true } : {}),
     ...(def.beltButton ? { beltButton: { ...def.beltButton } } : {}),
   };
 }
@@ -1766,12 +1836,12 @@ function cueOfSlot(slot: SlotSpec): ZoneCriteria | null {
 }
 
 /** The 4-connected groups of `cells` (indexed z * width + x), in reading order of their first cell, each one sorted. */
-function groupsOf(cells: ReadonlySet<number>, width: number, depth: number): number[][] {
+function groupsOf(cells: ReadonlySet<number>, width: number, depth: number, joined?: (a: number, b: number) => boolean): number[][] {
   const groups: number[][] = [];
   const seen = new Set<number>();
   for (const start of [...cells].sort((a, b) => a - b)) {
     if (seen.has(start)) continue;
-    const group = floodFill(cells, start, width, depth).sort((a, b) => a - b);
+    const group = floodFill(cells, start, width, depth, joined).sort((a, b) => a - b);
     for (const c of group) seen.add(c);
     groups.push(group);
   }
@@ -1780,11 +1850,13 @@ function groupsOf(cells: ReadonlySet<number>, width: number, depth: number): num
 
 /**
  * The run of belt cells from `input` on, straight along (dx, dz): it goes on over a cell of the same character or of
- * another piece (another character of the same piece is another belt), and `past` is the map index where it ends (-1
- * off the map).
+ * another piece (another character of the same floor piece is another belt, unless one of the two is a crossing under a
+ * ceiling run), and `past` is the map index where it ends (-1 off the map). Where something stands under a ceiling run
+ * (`above`, T2), a belt already up its ramp goes on over it, one on the floor under it.
  */
 function walkBelt(
   left: ReadonlyMap<number, LegendDef>,
+  above: ReadonlyMap<number, LegendDef>,
   input: { x: number; z: number },
   dx: number,
   dz: number,
@@ -1796,15 +1868,22 @@ function walkBelt(
     const x = input.x + dx * (cells.length + 1);
     const z = input.z + dz * (cells.length + 1);
     if (x < 0 || z < 0 || x >= width || z >= depth) return { cells, past: -1 };
-    const def = left.get(z * width + x);
     const before = cells.at(-1)?.def;
-    if (!def || (before && before !== def && before.beltCell!.piece === def.beltCell!.piece)) return { cells, past: z * width + x };
+    const up = before !== undefined && before.beltCell!.piece !== 'suelo';
+    const def = (up ? above.get(z * width + x) : undefined) ?? left.get(z * width + x);
+    const other = before && def && before !== def && before.beltCell!.piece === def.beltCell!.piece;
+    if (!def || (other && def.beltCell!.piece !== 'techo' && !def.underCeiling && !before.underCeiling)) return { cells, past: z * width + x };
     cells.push({ x, z, def });
   }
 }
 
-/** 4-connected group of `cells` containing `start` (cells indexed z * width + x). */
-function floodFill(cells: ReadonlySet<number>, start: number, width: number, depth: number): number[] {
+/** Map indices `a` and `b`, one step apart along a row or a column, are neighbours on the map (no row wrap). */
+function inLineOnMap(a: number, b: number, width: number): boolean {
+  return Math.abs(a - b) === width || Math.floor(a / width) === Math.floor(b / width);
+}
+
+/** 4-connected group of `cells` containing `start` (cells indexed z * width + x), over the steps `joined` allows. */
+function floodFill(cells: ReadonlySet<number>, start: number, width: number, depth: number, joined: (a: number, b: number) => boolean = () => true): number[] {
   const group = [start];
   const seen = new Set(group);
   for (let q = 0; q < group.length; q++) {
@@ -1818,7 +1897,7 @@ function floodFill(cells: ReadonlySet<number>, start: number, width: number, dep
       [x, z - 1],
     ]) {
       const n = nz * width + nx;
-      if (nx < 0 || nz < 0 || nx >= width || nz >= depth || seen.has(n) || !cells.has(n)) continue;
+      if (nx < 0 || nz < 0 || nx >= width || nz >= depth || seen.has(n) || !cells.has(n) || !joined(c, n)) continue;
       seen.add(n);
       group.push(n);
     }
@@ -2062,6 +2141,10 @@ function explainValidation(message: string, ctx: ValidationContext): { pos: Pos;
       ? { pos: ramp[0]?.cell ?? ctx.title, reason: `la rampa de una cinta ocupa siempre ${RAMP_CELLS} casillas seguidas, y esta tiene ${m[2]}; ${order}` }
       : { pos: ramp.at(-1)?.cell ?? ctx.title, reason: `la rampa no puede dar directa a la salida final: entre las dos va al menos una casilla de techo («- = cinta techo»); ${order}` };
   }
+  if ((m = /^conveyors\[\d+\] runs along conveyors\[\d+\] at (\d+),(\d+)/.exec(message)))
+    return { pos: ctx.cell(Number(m[1]), Number(m[2])), reason: 'una cinta de suelo pasa por debajo de una de techo cruzándola, de lado a lado, nunca a lo largo de ella: gira una de las dos o sepárala' };
+  if ((m = /^stack at (\d+),(\d+) is under the ceiling run/.exec(message)))
+    return { pos: ctx.cell(Number(m[1]), Number(m[2])), reason: 'debajo de una cinta de techo cabe una sola caja (una segunda encima toparía con la cinta)' };
   if ((m = /^beltExits\[(\d+)\] stands beside the (rampa|techo) piece/.exec(message))) {
     const exit = ctx.units.beltOut[Number(m[1])];
     return {
@@ -2166,7 +2249,7 @@ function beltEndText(unit: LevelStorage, level: Pick<LevelData, 'conveyors'>): s
     const cue = cueText(unit.columns[0]?.[0] ?? null);
     const belt = conveyorsOf(level)[index];
     if (!belt || !isSideExit(belt, unit.id)) return `cinta final: ${cue}`;
-    const touched = conveyorsOf(level).filter((c) => c.cells.some((cell) => Math.abs(cell.x - unit.x) + Math.abs(cell.z - unit.z) === 1));
+    const touched = conveyorsOf(level).filter((c) => c.cells.some((cell) => cell.piece !== 'techo' && Math.abs(cell.x - unit.x) + Math.abs(cell.z - unit.z) === 1));
     return `cinta salida${touched.length > 1 ? ` (${belt.id})` : ''}: ${cue}`;
   }
   const id = conveyorsOf(level)[index]?.id;
@@ -2282,12 +2365,19 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
   const { width, depth } = level.size;
   const grid = Array.from({ length: depth }, () => new Array<string>(width).fill('.'));
   const used = new Set<string>([...RESERVED, '=', ':']);
+  const key = (x: number, z: number) => z * width + x;
+  /** A zone or a box rests on the floor at (x, z). */
+  const loose = (x: number, z: number) => [...level.zones, ...level.boxes].some((thing) => thing.x === x && thing.z === z);
   // Every belt piece has its character («~», «/», «-»: docs/CONVEYOR.md); a level without it keeps it as a spare one.
   const belts = conveyorsOf(level);
-  const pieces = CONVEYOR_PIECES.filter((piece) => belts.some((belt) => belt.cells.some((cell) => cell.piece === piece)));
+  // A ceiling cell with something under it (T2) is written with it, in one character: «cinta techo + …».
+  const under = new Map(ceilingCellsOf(level).map((cell) => [key(cell.x, cell.z), cell.under] as const));
+  const covered = (x: number, z: number) => under.has(key(x, z)) && (under.get(key(x, z)) !== 'floor' || loose(x, z));
+  /** What stands at (x, z) stands under a ceiling run: its entry starts with it. */
+  const over = (x: number, z: number) => (under.has(key(x, z)) ? 'cinta techo + ' : '');
+  const pieces = CONVEYOR_PIECES.filter((piece) => belts.some((belt) => belt.cells.some((cell) => cell.piece === piece && !covered(cell.x, cell.z))));
   for (const piece of pieces) used.add(BELT_PIECE_CHARS[piece]);
   const legendTail: RenderEntry[] = [];
-  const key = (x: number, z: number) => z * width + x;
 
   // Shelves: «#» has 2 tiers; other tier counts, and a second character where two shelves of one kind touch, get a
   // legend letter («H» for the first tall one: no other pool hands it out).
@@ -2362,21 +2452,27 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
   // Conveyor belts: every belt cell takes its piece's character. A floor belt touching another one that already took it
   // gets a character of its own, or the two would read as one belt (one with a ramp is read cell by cell: no need).
   const extraChars: string[] = [];
+  let crossing: string | null = null;
   const floorOnly = belts.filter((belt) => belt.cells.every((cell) => cell.piece === 'suelo'));
   for (const belt of belts) {
     let floor = BELT_PIECE_CHARS.suelo;
-    if (floorOnly.includes(belt)) {
+    if (floorOnly.includes(belt) && !belt.cells.every((c) => covered(c.x, c.z))) {
       const touching = new Set<string>();
       for (const other of floorOnly) {
         if (other === belt) break;
         for (const c of belt.cells)
-          for (const o of other.cells) if (Math.abs(c.x - o.x) + Math.abs(c.z - o.z) === 1) touching.add(grid[o.z][o.x]);
+          for (const o of other.cells) if (Math.abs(c.x - o.x) + Math.abs(c.z - o.z) === 1 && !covered(c.x, c.z) && !covered(o.x, o.z)) touching.add(grid[o.z][o.x]);
       }
       const free = [floor, ...extraChars].find((ch) => !touching.has(ch));
       if (free === undefined) extraChars.push(take(TOUCHING_BELT_CHARS, used));
       floor = free ?? extraChars.at(-1)!;
     }
-    for (const cell of belt.cells) grid[cell.z][cell.x] = cell.piece === 'suelo' ? floor : BELT_PIECE_CHARS[cell.piece];
+    for (const cell of belt.cells) {
+      if (covered(cell.x, cell.z)) {
+        // The crossing's own character; a side exit, a zone or a box has its own below (or above, the exits).
+        if (cell.piece === 'suelo') grid[cell.z][cell.x] = crossing ??= take(CROSSING_CHARS, used);
+      } else grid[cell.z][cell.x] = cell.piece === 'suelo' ? floor : BELT_PIECE_CHARS[cell.piece];
+    }
   }
   // Their buttons (H2): one character each, «o» first; the id of its belt only when the level has several.
   const buttonEntries: RenderEntry[] = [];
@@ -2440,7 +2536,7 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
     const ch = take(item.zone !== null ? ZONE_CHARS : BOX_CHARS, used);
     const any = item.zone !== null ? level.zones[item.zone] : level.boxes[item.boxes[0]];
     grid[any.z][any.x] = ch;
-    entries.push({ char: ch, text: parts.join(' + '), group: item.zone !== null ? 'zona' : 'caja' });
+    entries.push({ char: ch, text: over(any.x, any.z) + parts.join(' + '), group: item.zone !== null ? 'zona' : 'caja' });
   }
 
   // Storage entries, unit by unit (racks, then trucks); their boxes are numbered after the floor boxes (column by
@@ -2450,7 +2546,7 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
     const generated = `${STORAGE_SKINS[unit.skin].idPrefix}${++inSkin[unit.skin]}`;
     // A belt's input or exit (docs/CONVEYOR.md): its own entry; belts start empty and their unit ids are generated.
     if (unit.skin === 'beltIn' || unit.skin === 'beltOut') {
-      entries.push({ char: unitChars[u], text: beltEndText(unit, level), group: 'cinta' });
+      entries.push({ char: unitChars[u], text: over(unit.x, unit.z) + beltEndText(unit, level), group: 'cinta' });
       return;
     }
     const boxAt = (column: number, level: number) => {
@@ -2467,6 +2563,7 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
     const text = piece === 'suelo' ? 'cinta' : `cinta ${piece}`;
     for (const char of piece === 'suelo' ? [BELT_PIECE_CHARS.suelo, ...extraChars] : [BELT_PIECE_CHARS[piece]]) entries.push({ char, text, group: 'cinta' });
   }
+  if (crossing !== null) entries.push({ char: crossing, text: 'cinta techo + cinta', group: 'cinta' });
   entries.push(...buttonEntries);
 
   return { grid, legend: layoutLegend([...entries, ...legendTail]) };

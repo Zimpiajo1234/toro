@@ -2,7 +2,7 @@ import { Box3, Color, Mesh, Vector3, type BufferGeometry, type MeshStandardMater
 import { describe, expect, it } from 'vitest';
 import { GAME_CONFIG } from '../../config';
 import { beltProfileOf, surfaceAt, surfaceHeight } from '../../core/beltProfile';
-import { conveyorsOf } from '../../core/conveyors';
+import { UNDER_CEILING_STACK, ceilingCellsOf, conveyorsOf } from '../../core/conveyors';
 import { storageOf } from '../../core/storage';
 import { cellToWorld, type GameSnapshot, type LevelData } from '../../core/types';
 import { parseLevel } from '../../data/asciiLevel';
@@ -10,10 +10,12 @@ import benchmarkText from '../../data/levels/especiales/benchmark.level?raw';
 import ceilingText from '../../data/levels/pruebas/cinta-techo.level?raw';
 import exitsText from '../../data/levels/pruebas/cinta-salidas.level?raw';
 import floorText from '../../data/levels/pruebas/cinta.level?raw';
+import crossText from '../../data/levels/pruebas/cinta-cruce.level?raw';
+import underText from '../../data/levels/pruebas/cinta-debajo.level?raw';
 import { GameState } from '../../logic/GameState';
 import { defaultTheme } from '../../themes/default';
 import { BELT, BELT_ROD, beltPlacement, beltRodsAt, beltTopY, buildBeltTable, buildCeilingBand, buildCeilingTable, buildHighExitTable, buildRampBand, buildRampTable, ceilingUnderside } from '../builders/conveyor';
-import { DIORAMA, boxDims, rackSlotY } from '../dims';
+import { DIORAMA, FORK, boxDims, rackSlotY } from '../dims';
 import { LevelView } from '../LevelView';
 
 /*
@@ -82,6 +84,15 @@ describe('render/builders: a belt\'s ramp and ceiling run', () => {
     expect(under).toBeGreaterThan(rackSlotY(1) + boxHeight + 0.03);
     // The lowest of it that is drawn: its table, its band and its exit's.
     for (const build of [buildCeilingTable, buildCeilingBand, buildHighExitTable]) expect(boundsOf(build(placement, defaultTheme)).min.y).toBeGreaterThanOrEqual(under - 1e-6);
+  });
+
+  it('holds what the rules say fits under it (UNDER_CEILING_STACK): a box on the low forks clears it, one lifted onto another does not', () => {
+    const under = ceilingUnderside(beltTopY(2));
+    expect(UNDER_CEILING_STACK).toBe(1);
+    // A load rides FORK.upY over the level its forks stand at, a box height a level.
+    const top = (stacked: number) => stacked * boxHeight + FORK.upY + boxHeight;
+    expect(top(UNDER_CEILING_STACK - 1)).toBeLessThan(under - 0.4);
+    expect(top(UNDER_CEILING_STACK)).toBeGreaterThan(under);
   });
 
   it('nothing stands under the ceiling run nor the high exit: the near-black base ends with the ramp', () => {
@@ -364,11 +375,59 @@ describe('render: a high belt that hides the forklift turns into a ghost', () =>
     view.dispose();
   });
 
-  it('the Benchmark starts with every belt solid', () => {
+  /** The opacity box `id` is drawn with. */
+  const boxOpacity = (view: LevelView, id: string) => {
+    let out = NaN;
+    view.root.children.find((c) => c.userData.boxId === id)!.traverse((o) => {
+      if (Number.isNaN(out) && o instanceof Mesh && (o.material as MeshStandardMaterial).isMeshStandardMaterial) out = (o.material as MeshStandardMaterial).opacity;
+    });
+    return out;
+  };
+  /** Softly see-through: what a resting thing behind it asks for, never what the forklift does. */
+  const soft = (opacity: number) => opacity > 0.5 && opacity < 0.7;
+
+  it('a box or a zone under the ceiling run (T2) shows through it, softly, and never fades with it; the box overhead does', () => {
+    const lvl = level(underText);
+    const { snap, view } = viewOf(lvl);
+    park(snap, lvl, { x: 6, z: 9 });
+    step(view, snap, 1.5);
+    const under = snap.boxes.find((b) => b.cell?.x === 3 && b.cell.z === 2)!;
+    expect(soft(opacityOf(view, 'techo'))).toBe(true);
+    expect(boxOpacity(view, under.id)).toBe(1);
+    // One riding right over it goes with the belt; the forklift behind both, the belt fades more; the lower box, never.
+    const rider = snap.boxes.find((b) => b.id === 'b1')!;
+    Object.assign(snap.conveyors[0], { phase: 'running', running: true, boxId: rider.id, exitSlotId: 's1:0:2', progress: 0.75 });
+    snap.conveyors[0].ride!.y = rackSlotY(2);
+    rider.slotId = 'e1:0:1';
+    snap.storageSlots.find((s) => s.id === 'e1:0:1')!.occupiedBy = rider.id;
+    rider.pos = cellToWorld({ x: 3, z: 2 }, lvl.size);
+    park(snap, lvl, { x: 2, z: 1 });
+    step(view, snap, 1.5);
+    expect(opacityOf(view, 'techo')).toBeLessThan(0.45);
+    expect(boxOpacity(view, rider.id)).toBeLessThan(0.6);
+    expect(boxOpacity(view, under.id)).toBe(1);
+    view.dispose();
+  });
+
+  it('the cues of the low exits (T2) show through a ceiling run over them or in front of them, from every side of the camera', () => {
+    for (const lvl of [level(crossText), BENCHMARK]) {
+      const { snap, view } = viewOf(lvl);
+      expect(ceilingCellsOf(lvl).some((c) => c.under === 'exit')).toBe(true);
+      for (let turn = 0; turn < 4; turn++) {
+        step(view, snap, 1.5, YAW + (turn * Math.PI) / 2);
+        expect(opacityOf(view, 'techo'), `${lvl.id} ${turn}`).toBeLessThan(0.7);
+        for (const cue of tagged(view, 'beltCue')) expect(cue.material.opacity).toBe(1);
+      }
+      view.dispose();
+    }
+  });
+
+  it('the Benchmark starts with its ceiling run softly see-through, over the first belt and the box under it', () => {
     const { snap, view } = viewOf(BENCHMARK);
-    step(view, snap, 1);
+    step(view, snap, 1.5);
     expect(tagged(view, 'beltPiece')).toHaveLength(3);
-    for (const mesh of tagged(view, 'beltPiece')) expect(mesh.material.opacity).toBe(1);
+    expect(soft(opacityOf(view, 'techo'))).toBe(true);
+    for (const mesh of tagged(view, 'beltPiece')) expect(mesh.material.opacity).toBeGreaterThan(0.5);
     view.dispose();
   });
 

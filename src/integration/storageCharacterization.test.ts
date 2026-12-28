@@ -14,7 +14,8 @@
  * became the belt's side exit: one zone less, one exit more, the coral ◆ sent down the belt) and T1 (a second belt in the
  * Benchmark, with a ramp and a high exit, its mint ● box and target, one column more: one move more) and the user's clearing of
  * the Benchmark (2026-12-28: its wooden shelves and the loose plant gone, the same plan parking the yellow ■ on the second
- * belt's input instead of the corner).
+ * belt's input instead of the corner) and T2 (that second belt turned to cross over the first, in a map of 16 columns; its
+ * mint ● box starts under it, and the «●» cue of the north rack moved to its top slot).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -61,10 +62,10 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     // Its floor belt (docs/CONVEYOR.md): one floor cell, a table at level 1 (H1b), from its «libre» input e1 to its
     // end exit s1, both standing on it (their one slot at level 1), and its button beside the input (H2; H2b: a pad on
     // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3). And its
-    // climbing one (T1): the ramp, a ceiling cell and its end exit s3 at level 2.
+    // climbing one (T1), over the first (T2): the ramp, four ceiling cells and its end exit s3 at level 2.
     expect(benchmark.storage.conveyors).toEqual([
       'c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · salida s2 (9,1) en 8,1 · botón 7,2',
-      'c2 e2 (11,4) → 11,3 11,2 11,1 → s3 (11,0) · rampa@1 rampa@1.5 techo@2 · botón 10,4',
+      'c2 e2 (13,1) → 12,1 11,1 10,1 9,1 8,1 7,1 → s3 (6,1) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · botón 13,2',
     ]);
     expect(benchmark.storage.units.filter((u) => u.baseLevel !== undefined).map((u) => [u.id, u.baseLevel])).toEqual([
       ['e1', 1],
@@ -75,15 +76,14 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     ]);
     for (const run of [benchmark.autopilot60, benchmark.autopilot20]) {
       // The ride counts no move: the counter is the box moves driven; at a belt's input F once up to its slot and, once
-      // backed out of it, V once down (H1c), for each of their three boxes; and F, V and F again for the yellow ■ the
-      // plan parks on the second belt's input (its exit full by then).
+      // backed out of it, V once down (H1c), for each of their three boxes.
       expect(run).toMatchObject({ solved: true, moves: 16, counter: 16 });
       expect(run.forkStepsAt.truck).toBeGreaterThan(0);
-      expect(run.forkStepsAt.beltIn).toBe(9);
+      expect(run.forkStepsAt.beltIn).toBe(6);
       expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual([
-        'b10 e2:0:1 → s3:0:2 ok 6/14 (cinta)',
-        'b13 e1:0:1 → s2:0:1 ok 8/14 (cinta)',
-        'b9 e1:0:1 → s1:0:1 ok 9/14 (cinta)',
+        'b13 e1:0:1 → s2:0:1 ok 7/14 (cinta)',
+        'b9 e1:0:1 → s1:0:1 ok 8/14 (cinta)',
+        'b10 e2:0:1 → s3:0:2 ok 10/14 (cinta)',
       ]);
       // Its shortest plan never needs the buttons (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
       expect(run.buttonPresses).toBe(0);

@@ -1,13 +1,15 @@
 import { Box3, Group, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry, type Material } from 'three';
 import { conveyorOfUnit, conveyorsOf, isSideExit } from '../../core/conveyors';
-import { CEILING_BELT_LEVEL, rampExtra, type BeltProfile } from '../../core/beltProfile';
+import { CEILING_BELT_LEVEL, FLOOR_BELT_LEVEL, rampExtra, type BeltProfile } from '../../core/beltProfile';
 import { baseLevelOf, slotIdOf, storageOf } from '../../core/storage';
 import type { Theme } from '../../themes/types';
-import { cellToWorld, isFrontUnit, type ConveyorState, type GameSnapshot, type LevelStorage, type StorageSlotState } from '../../core/types';
+import { cellToWorld, isFrontUnit, type ConveyorState, type GameSnapshot, type LevelData, type LevelStorage, type StorageSlotState } from '../../core/types';
 import {
   BELT,
   BELT_BURST,
+  BELT_CUE,
   beltPlacement,
+  ceilingUnderside,
   beltRodsAt,
   beltTopY,
   buildBeltBand,
@@ -82,15 +84,33 @@ function rubberMaterial(ctx: StorageBuildContext): MeshStandardMaterial {
 /** Half a box along the belt, a little short: the box is over a piece while more than its edge is. */
 const HALF_BOX = 0.3;
 
-/** The volume over a belt's high pieces, on the map, from its ramp's foot to its high exit's far end. */
-function highFootprint(placement: BeltPlacement, profile: BeltProfile): Box3 {
+/**
+ * The volumes of a belt's high pieces, where a box is the belt's own: over its ramp, from the floor up (nothing goes under
+ * it), and over its ceiling run and high exit, from its underside up (T2: what stands under it is not on it).
+ */
+function highVolumes(placement: BeltPlacement, profile: BeltProfile): Box3[] {
   const sin = Math.sin(placement.ry ?? 0);
   const cos = Math.cos(placement.ry ?? 0);
-  const box = new Box3();
-  for (const x of [-BELT.halfW, BELT.halfW])
-    for (const z of [profile.foot, placement.cells + 1.5 - BELT.endGap])
-      box.expandByPoint(new Vector3((placement.x ?? 0) + cos * x + sin * z, x < 0 ? 0 : profile.high, (placement.z ?? 0) - sin * x + cos * z));
-  return box;
+  const volume = (from: number, to: number, bottom: number) => {
+    const box = new Box3();
+    for (const x of [-BELT.halfW, BELT.halfW])
+      for (const z of [from, to]) box.expandByPoint(new Vector3((placement.x ?? 0) + cos * x + sin * z, x < 0 ? bottom : profile.high, (placement.z ?? 0) - sin * x + cos * z));
+    return box;
+  };
+  return [volume(profile.foot, profile.crestU, 0), volume(profile.crestU, placement.cells + 1.5 - BELT.endGap, ceilingUnderside(profile.high))];
+}
+
+/**
+ * The painted cues of the level's low belt exits: flat on their decks, a ceiling run over one or right in front of it
+ * would cover it for good, so the high pieces ghost softly while they do (T2; Occluder `reveals`).
+ */
+function lowCues(level: LevelData): Box3[] {
+  return storageOf(level).flatMap((unit) => {
+    if (unit.skin !== 'beltOut' || !unit.columns[0]?.[0] || baseLevelOf(unit) !== FLOOR_BELT_LEVEL) return [];
+    const at = cellToWorld(unit, level.size);
+    const y = beltTopY(FLOOR_BELT_LEVEL);
+    return [new Box3(new Vector3(at.x - BELT_CUE.halfW, y, at.z - BELT_CUE.halfH), new Vector3(at.x + BELT_CUE.halfW, y + BELT_CUE.lift, at.z + BELT_CUE.halfH))];
+  });
 }
 
 /** The materials of one level's belts (a high piece fades on its own: it takes clones of them). */
@@ -104,7 +124,8 @@ interface BeltMaterials {
  * A high piece of a belt (T1): its ramp, its ceiling run or its high end exit. It ghosts by the racks' rule, look and pace
  * (views/RackView RackBay). What it hides behind is its own volume, and the box's too while one rides over it or rests on
  * it: so high a box hides the forklift where the bare belt does not. The boxes on the high pieces never make it ghost
- * (`holds`, over the map only: with something under the ceiling, T2, it will have to look at heights too).
+ * (`holds`, highVolumes); one under its ceiling run does, softly, like any box behind it, and so do the cues of the floor
+ * belts' exits (`reveals`, lowCues: T2).
  */
 class BeltPiece {
   readonly bay: RackBay;
@@ -113,12 +134,12 @@ class BeltPiece {
   constructor(
     private readonly ctx: StorageBuildContext,
     group: Group,
-    holds: Box3,
+    holds: readonly Box3[],
     name: 'rampa' | 'techo' | 'final',
     table: BufferGeometry,
     material: MeshStandardMaterial,
   ) {
-    this.bay = new RackBay(group, holds, 0, ctx.bag.track(table), ctx.bag.track(material.clone()), ctx.depthOnly, 'beltPiece');
+    this.bay = new RackBay(group, holds, 0, ctx.bag.track(table), ctx.bag.track(material.clone()), ctx.depthOnly, 'beltPiece', lowCues(ctx.level));
     this.bay.frame.userData.beltPiece = name;
     this.top = this.bay.bounds.max.y;
   }
@@ -319,7 +340,7 @@ class BeltInputUnit extends BeltUnit {
   /** The ramp and the ceiling run (T1): two pieces that ghost on their own, each with its band and its stripes. */
   private buildHigh(ctx: StorageBuildContext, placement: BeltPlacement, profile: BeltProfile, materials: BeltMaterials): void {
     const { theme } = ctx;
-    const holds = highFootprint(placement, profile);
+    const holds = highVolumes(placement, profile);
     const end = placement.cells + 0.5 + rampExtra(profile);
     const pieces = [
       { name: 'rampa', table: buildRampTable(placement, theme), band: buildRampBand(placement, theme), from: profile.foot, to: profile.crestS, climb: profile },
@@ -417,7 +438,7 @@ class BeltExitUnit extends BeltUnit {
       // The belt's thin top goes on under it: its own, so they fade as one.
       this.placement = placement;
       this.highTop = placement.profile.high + ctx.boxHeight;
-      this.high = new BeltPiece(ctx, this.group, highFootprint(placement, placement.profile), 'final', buildHighExitTable(placement, theme), painted);
+      this.high = new BeltPiece(ctx, this.group, highVolumes(placement, placement.profile), 'final', buildHighExitTable(placement, theme), painted);
       this.occluders.push(this.high.bay);
     }
     const { high } = this;

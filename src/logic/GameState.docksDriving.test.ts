@@ -84,10 +84,10 @@ function holdUntilStill(state: GameState, frame: InputFrame | (() => InputFrame)
   }
 }
 
-/** Lift the azul ✚ from the cell south of it, (6,2) facing north. */
+/** Lift the azul ✚ from the cell south of it, (6,4) facing north. */
 function carrying(dt: number): GameState {
   const state = new GameState(level);
-  place(state, centreX(6), centreZ(2), NORTH, dt);
+  place(state, centreX(6), centreZ(4), NORTH, dt);
   state.update(dt, ACTION);
   expect(state.getSnapshot().forklift.carrying).toBe('b7');
   hold(state, IDLE, 0.6, dt);

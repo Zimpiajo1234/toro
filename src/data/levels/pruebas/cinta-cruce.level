@@ -1,0 +1,22 @@
+# 906 · Cinta de techo sobre cinta de suelo de prueba
+id: cinta-cruce-prueba
+limit: 1
+dificultad: movimientos=4, extra=0, repartos=1, cinta=2
+nota: Nivel de prueba (docs/CONVEYOR.md, T2), fuera del juego: ni el registro ni npm run levels leen src/data/levels/pruebas/. Lo usa src/integration/conveyorUnderFixture.test.ts.
+nota: La cinta de suelo c1 va de A (3,2) a B (3,0), con una salida lateral E (4,1). La c2 va de D (8,1) a G (1,1), en alto, y cruza la c1 en (3,1), «%»: ahí la c1 sigue por debajo. También pasa por encima de E y de dos casillas de suelo, (5,1) y (2,1).
+nota: Reparto único: el azul ● a B, el coral ■ a E, el menta ▲ a G y el lavanda ✚ a su zona. 4 movimientos. Las dos cintas pueden ir a la vez, y cada botón mueve solo la suya.
+
+  01234567890
+0 p..B......p
+1 .G-%E-//D..
+2 ...A.....O.
+3 ..o........
+4 .a.b.c.d...
+5 1....^.....
+
+1 = zona lavanda
+a = caja azul ●             b = caja coral ■            c = caja menta ▲
+d = caja lavanda ✚
+A D = cinta entrada         B = cinta final: azul ●     E = cinta techo + cinta salida: coral
+G = cinta final: menta ▲    / = cinta rampa             - = cinta techo
+% = cinta techo + cinta     o = cinta botón (c1)        O = cinta botón (c2)

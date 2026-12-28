@@ -1,7 +1,7 @@
 import type { BoxState, Facing, LevelData, Vec2, WallSide } from '../core/types';
 import { FACING_X, FACING_Z } from '../core/racks';
 import { DOOR_JAMB, dockRailsOf, type DockRail } from '../core/docks';
-import { conveyorsOf } from '../core/conveyors';
+import { ceilingCellsOf, conveyorsOf } from '../core/conveyors';
 import { BASE_GUARD, STORAGE_SKINS, storageColumnsOf, storageOf, storageSlotsOf } from '../core/storage';
 
 export { DOOR_JAMB };
@@ -167,7 +167,8 @@ export interface SolidBase {
 /**
  * The empty tines as a solid base meets them (CollisionWorld.resolve; core/types TINES): a circle `radius` wide around
  * their tips, its centre `ahead` of the body centre along the heading, at the forks' `height` (levels,
- * ForkliftState.forkHeight). Nothing else meets empty tines: they pass under and through everything else, as always.
+ * ForkliftState.forkHeight). Besides them only a ceiling run does, while they are raised (docs/CONVEYOR.md T2): they pass
+ * under and through everything else, as always.
  */
 export interface TineCircle {
   ahead: number;
@@ -197,6 +198,8 @@ export interface StorageColliders {
   shelfSlots?: ReadonlySet<string>;
   /** The closed bases of the front columns standing above the floor (SolidBase): what the empty tines meet. */
   solidBases?: readonly SolidBase[];
+  /** The floor cells a ceiling run passes over (docs/CONVEYOR.md T2): see CollisionWorld `ceilings`. */
+  ceilings?: readonly Rect[];
 }
 
 /** A storage column's opening as the world keeps it: the rect the load reaches into, and a front one's slot walls. */
@@ -249,6 +252,7 @@ function sideWalls(cell: Rect, facing: Facing, t: number): [Rect, Rect] {
 }
 
 const NO_SLOTS: ReadonlySet<string> = new Set();
+const NO_RECTS: readonly Rect[] = [];
 
 export function createContact(): Contact {
   return { depth: 0, nx: 0, nz: 0 };
@@ -345,8 +349,11 @@ export function pointRectDistance(px: number, pz: number, minX: number, minZ: nu
  *   does.
  * Solid bases (SolidBase: the closed base of a front column standing above the floor, a belt's input on its table,
  * docs/STORAGE.md «Nivel base»; none in most levels): below its top the empty tines meet one (a TineCircle in resolve),
- * as the body and a load already do, and its face whatever their height while GameState shuts it (shutBase); nothing
- * else ever meets empty tines.
+ * as the body and a load already do, and its face whatever their height while GameState shuts it (shutBase).
+ * Ceilings (docs/CONVEYOR.md T2: the plain floor under a ceiling run; none in most levels): the body never goes in; the
+ * carried load, the fork point and the empty tines do while the forks are down, and meet the whole cell while they are
+ * raised (setForksRaised). GameState never lets the forks rise under one (underCeiling). Nothing else ever meets empty
+ * tines.
  */
 export class CollisionWorld {
   readonly bounds: Rect;
@@ -366,6 +373,9 @@ export class CollisionWorld {
   private readonly shelfSlots: ReadonlySet<string>;
   /** The closed bases the forks work at (StorageColliders.solidBases): what the empty tines meet. */
   private readonly bases: readonly SolidBase[];
+  /** The floor cells under a ceiling run (StorageColliders.ceilings): low, for the forks and their load only. */
+  private readonly ceilings: readonly Rect[];
+  private forksRaised = false;
   /** Per storage column: 1 while its solid base is shut for the tines at or above its top too (see shutBase). */
   private readonly shut: Uint8Array;
   private readonly boxHalf: number;
@@ -399,6 +409,7 @@ export class CollisionWorld {
     this.openingInsets = new Float64Array(openings.length);
     this.shelfSlots = storage.shelfSlots ?? NO_SLOTS;
     this.bases = storage.solidBases ?? [];
+    this.ceilings = storage.ceilings ?? [];
     this.shut = new Uint8Array(openings.length);
     this.boxHalf = boxSize / 2;
   }
@@ -425,7 +436,12 @@ export class CollisionWorld {
     // it, its cell stays shut, the table's face). A belt's button (H2b) is a pad on the floor: nothing here, the
     // forklift drives onto it.
     const cellRect = (x: number, z: number): Rect => ({ minX: x - hw, minZ: z - hd, maxX: x + 1 - hw, maxZ: z + 1 - hd });
-    for (const belt of conveyorsOf(level)) for (const c of belt.cells) statics.push(cellRect(c.x, c.z));
+    // A ceiling cell over plain floor (T2) is no such obstacle: the forks reach in under it (`ceilings`); over a floor
+    // belt or its side exit it is already theirs.
+    for (const belt of conveyorsOf(level)) for (const c of belt.cells) if (c.piece !== 'techo') statics.push(cellRect(c.x, c.z));
+    const ceilings = ceilingCellsOf(level)
+      .filter((c) => c.under === 'floor')
+      .map((c) => cellRect(c.x, c.z));
     for (const unit of storageOf(level)) if (unit.access.kind === 'belt') statics.push(cellRect(unit.x, unit.z));
     // A dock door spans its unit's run of door cells along its wall; each of its columns opens its own span of it.
     const doors: DoorSpan[] = [];
@@ -452,7 +468,32 @@ export class CollisionWorld {
       const rect = cellRect(col.cell.x, col.cell.z);
       solidBases.push({ rect, top: col.baseLevel, face: endStrip(rect, col.facing, true, RACK_WALL), walls: sideWalls(rect, col.facing, BASE_GUARD.inset), column });
     });
-    return new CollisionWorld({ minX: -hw, minZ: -hd, maxX: hw, maxZ: hd }, statics, boxSize, { openings, doors, shelfSlots, solidBases });
+    return new CollisionWorld({ minX: -hw, minZ: -hd, maxX: hw, maxZ: hd }, statics, boxSize, { openings, doors, shelfSlots, solidBases, ceilings });
+  }
+
+  /** The level has floor cells under a ceiling run (`ceilings`). */
+  get hasCeilings(): boolean {
+    return this.ceilings.length > 0;
+  }
+
+  /** The forks stand above the floor level (GameState, every frame): nothing they carry fits under a ceiling run. */
+  setForksRaised(raised: boolean): void {
+    this.forksRaised = raised;
+  }
+
+  /** The forks stand above the floor level now (setForksRaised). */
+  get raised(): boolean {
+    return this.forksRaised;
+  }
+
+  /** A circle at (cx, cz), radius `r`, reaches in under a ceiling run (deeper than touching). */
+  underCeiling(cx: number, cz: number, r: number): boolean {
+    const ceilings = this.ceilings;
+    for (let i = 0; i < ceilings.length; i++) {
+      const s = ceilings[i];
+      if (pointRectDistance(cx, cz, s.minX, s.minZ, s.maxX, s.maxZ) < r - CONTACT_EPSILON) return true;
+    }
+    return false;
   }
 
   /** The level has solid bases (a belt's input on its table): the empty tines can meet something. */
@@ -601,6 +642,12 @@ export class CollisionWorld {
       const s = statics[i];
       if (circleRectContact(cx, cz, r, s.minX, s.minZ, s.maxX, s.maxZ, hit) > out.depth) copyContact(hit, out);
     }
+    // Under a ceiling run: the body never; the load only with the forks down.
+    const ceilings = load && !this.forksRaised ? NO_RECTS : this.ceilings;
+    for (let i = 0; i < ceilings.length; i++) {
+      const s = ceilings[i];
+      if (circleRectContact(cx, cz, r, s.minX, s.minZ, s.maxX, s.maxZ, hit) > out.depth) copyContact(hit, out);
+    }
     const fronts = this.frontColumns;
     for (let k = 0; k < fronts.length; k++) {
       const i = fronts[k];
@@ -646,8 +693,8 @@ export class CollisionWorld {
     tines: TineCircle | null = null,
     iterations = RESOLVE_ITERATIONS,
   ): number {
-    // Without solid bases nothing meets empty tines: the rig resolves exactly as it always did.
-    const t = this.bases.length > 0 ? tines : null;
+    // Without solid bases or ceilings nothing meets empty tines: the rig resolves exactly as it always did.
+    const t = this.bases.length > 0 || this.ceilings.length > 0 ? tines : null;
     for (let i = 0; ; i++) {
       let depth = this.deepestContact(pos.x, pos.z, bodyRadius, this.bodyHit);
       let nx = this.bodyHit.nx;
@@ -681,7 +728,8 @@ export class CollisionWorld {
    * or into it from where it is worked); at or above it only its walls (a belt input's side guards), and its face too
    * while it is shut (shutBase). Only a touch counts (TINE_CATCH: tines coming at them never reach deeper in a substep):
    * tines found deeper got there some other way (in from a side, below the top, as through a wall) and leave freely,
-   * never with a jolt. Same contract as deepestContact; 0 = free.
+   * never with a jolt. Raised, they meet the cells under a ceiling run the same way. Same contract as deepestContact;
+   * 0 = free.
    */
   tineContact(cx: number, cz: number, r: number, height: number, out: Contact): number {
     out.depth = 0;
@@ -700,6 +748,7 @@ export class CollisionWorld {
       const walls = base.walls;
       for (let w = 0; w < walls.length; w++) this.catchTines(cx, cz, r, walls[w], out);
     }
+    if (this.forksRaised) for (let i = 0; i < this.ceilings.length; i++) this.catchTines(cx, cz, r, this.ceilings[i], out);
     return out.depth;
   }
 
@@ -750,7 +799,7 @@ export class CollisionWorld {
    * its stack's base). `load`: measured for the carried box (stacks with room do not count, see deepestContact; an
    * open front column counts as its slot's walls, a shut span of a dock door as wall). `ignoreColumn`: a storage column
    * left out (the one whose box is about to be lifted: the fork point sits in its cell); a door column's span never
-   * counts for the fork point anyway.
+   * counts for the fork point anyway. The floor under a ceiling run counts as free while the forks are down.
    */
   clearance(px: number, pz: number, ignoreBoxId: string | null = null, load = false, ignoreColumn = -1): number {
     const b = this.bounds;
@@ -772,6 +821,11 @@ export class CollisionWorld {
       const s = statics[i];
       d = Math.min(d, pointRectDistance(px, pz, s.minX, s.minZ, s.maxX, s.maxZ));
     }
+    if (this.forksRaised)
+      for (let i = 0; i < this.ceilings.length; i++) {
+        const s = this.ceilings[i];
+        d = Math.min(d, pointRectDistance(px, pz, s.minX, s.minZ, s.maxX, s.maxZ));
+      }
     const fronts = this.frontColumns;
     for (let k = 0; k < fronts.length; k++) {
       const i = fronts[k];

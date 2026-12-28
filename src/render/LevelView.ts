@@ -511,7 +511,8 @@ export class LevelView {
   /**
    * Ghost every shelf or storage piece (a rack bay, a dock sign) that stands between the camera and the forklift, a
    * box or a zone, so tall furniture never hides what the player needs to see; back to solid once nothing is behind
-   * it. Boxes reaching into a unit (in its levels, the load going in or out) never count: they ghost with it instead;
+   * it (nor, for a high belt piece, the cues of the floor belts' exits: Occluder `reveals`). Boxes reaching into a unit
+   * (in its levels, the load going in or out) never count: they ghost with it instead; one under a ceiling belt does;
    * nor does what a standing dock wall already hides (clipToRoom).
    */
   private updateOccluders(snapshot: GameSnapshot, cameraYaw: number, dt: number): void {
@@ -548,6 +549,8 @@ export class LevelView {
         _actorMax.set(p.x + ZONE_HALF, ZONE.padHeight, p.z + ZONE_HALF);
         resting = hidesBehind(bounds, _actorMin, _actorMax, back);
       }
+      const reveals = this.occluders[i].reveals;
+      for (let k = 0; reveals && k < reveals.length && !actor && !resting; k++) resting = hidesBehind(bounds, reveals[k].min, reveals[k].max, back);
       this.occluderHiding[i] = actor || resting;
       this.occluderSoft[i] = !actor && resting;
       this.occluderDepth[i] = (bounds.min.x + bounds.max.x) * back.x + (bounds.min.z + bounds.max.z) * back.z;
@@ -981,8 +984,19 @@ function isLocked(boxes: readonly BoxState[], id: string): boolean {
   return false;
 }
 
-/** The footprint of half-size `half` around `p` overlaps `bounds` in XZ. */
-function reachesInto(bounds: Box3, p: Vector3, half: number): boolean {
+/** How far under a volume's bottom a box still counts as resting on it (HOLD_REST: the heights are exact, but floats). */
+const HOLD_REST = 1e-3;
+
+/**
+ * A box standing at `p` (its bottom), of footprint half-size `half`, reaches into `bounds` (any of them): they overlap in
+ * XZ and it is not under them.
+ */
+function reachesInto(bounds: Box3 | readonly Box3[], p: Vector3, half: number): boolean {
+  if (!(bounds instanceof Box3)) {
+    for (let i = 0; i < bounds.length; i++) if (reachesInto(bounds[i], p, half)) return true;
+    return false;
+  }
+  if (p.y < bounds.min.y - HOLD_REST) return false;
   return p.x + half > bounds.min.x && p.x - half < bounds.max.x && p.z + half > bounds.min.z && p.z - half < bounds.max.z;
 }
 

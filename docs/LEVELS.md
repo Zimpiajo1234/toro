@@ -105,6 +105,7 @@ camión      = ("camión" ["muelle"] | "muelle") ("norte" | "oeste") [id] ":" ni
 niveles     = nivel { "/" nivel }                                         (de abajo arriba, 1 o 2 niveles)
 nivel       = ("libre" | color [símbolo] | símbolo) [ "+" caja ]          («libre», solo encima de las pistas)
 cinta       = "cinta" ["suelo" | "rampa" | "techo"]                       (una casilla de cinta; sin pieza, la de suelo)
+            | "cinta techo" "+" (caja | zona ["+" caja] | cinta de suelo | salida lateral)   (lo que hay debajo del techo)
             | "cinta entrada" [id]                                        (su entrada A: «libre»)
             | "cinta final" [id] ":" ("libre" | color [símbolo] | símbolo) (su salida final B)
             | "cinta salida" [id] ":" (color [símbolo] | símbolo)         (una salida lateral, pegada a un lado de la cinta)
@@ -140,6 +141,8 @@ id          = "(" texto sin espacios ")"
 | `R = estantería frente oeste: azul ● / libre \| menta` | 2 columnas (el carácter en 2 casillas de una columna del mapa), separadas por `\|` |
 | `A = cinta entrada` · `~ = cinta` · `B = cinta final: coral ✚` | una **cinta transportadora**: en el mapa, `A~~B` en línea recta (de A a B; una fila o una columna); lo que se deja en A viaja solo hasta B, que pide «coral ✚» |
 | `/ = cinta rampa` · `- = cinta techo` | una cinta que **sube**: en el mapa, `A~//--B` en línea recta; suelo (o nada), una rampa de 2 casillas y al menos una de techo; B queda en alto, a nivel 2 |
+| `c = cinta techo + caja coral` · `2 = cinta techo + zona menta` | lo que hay en el **suelo bajo una cinta de techo**: una caja, una zona (o las dos). La carretilla no cabe, pero llega con la horquilla baja; nunca más de una caja |
+| `% = cinta techo + cinta` | un **cruce**: una cinta de suelo pasa por debajo de una de techo, de lado a lado (`G--%-//D` en una fila y `B`, `%`, `A` en una columna); también `E = cinta techo + cinta salida: azul` |
 | `E = cinta salida: azul` | una **salida lateral** de la cinta, en una casilla pegada a un lado de una casilla `~`: la caja sale por la primera libre cuya pista encaja, en orden de cinta, y si no hay ninguna sigue hasta B; con el id de su cinta (`cinta salida (c2): azul`) si toca dos |
 | `o = cinta botón` | el **botón** de la cinta, una almohadilla en el suelo en una casilla junto a A (`oA~~B`): la carretilla se sube a ella, Espacio lo pulsa y devuelve a A la última caja mal puesta (0 movimientos); con varias cintas, `o = cinta botón (c2)` |
 
@@ -184,7 +187,8 @@ de nivel 1 de una estantería (con F); la carretilla nunca trabaja en la salida 
 caja dejada en la entrada viaja sola hasta ella (si está libre; si no, se queda en la entrada). La salida final con
 pista es un objetivo más del reparto único. Una cinta también puede **subir**: tras sus casillas de suelo (o ninguna), una
 rampa de 2 casillas (`cinta rampa`) y una o más de techo (`cinta techo`), hasta una salida final a nivel 2; nunca vuelve
-a bajar, y nada va debajo por ahora. Puede llevar **salidas laterales** (`cinta salida: pista`; nunca «libre»),
+a bajar. En el suelo bajo sus casillas de techo cabe **una caja** o una zona, a las que se llega con la horquilla baja, o
+una cinta de suelo que la cruza; bajo la rampa y la salida en alto, nada. Puede llevar **salidas laterales** (`cinta salida: pista`; nunca «libre»),
 cada una pegada a un lado de una casilla de cinta de suelo y como mucho una por casilla, también objetivos: la caja sale por la
 primera libre cuya pista **encaja** (aunque no sea la suya) y, si no hay ninguna, sigue hasta la final. Cinta, entrada y salidas son obstáculos, y la cinta empieza vacía. Ids:
 cintas `c1, c2…` (o `(id)` en una de sus puntas), entradas `e1…`, salidas `s1…`. Su **botón** (`cinta botón`, como

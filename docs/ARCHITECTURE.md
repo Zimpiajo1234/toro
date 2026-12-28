@@ -205,8 +205,8 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   the door), so a truck is reached only head-on from the row behind its door. A player's crooked entry (≥ 10°, past
   the heading assist) can still wedge with the load in the door (docs/DOCKS.md «Barandillas»: pending design decision;
   `GameState.docksDriving.test.ts` measures it).
-- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b + H2c + H3 + T1 done: a straight floor belt, a table at level
-  1 on a closed base, its side exits and its button, a pad on the floor; and one that climbs a ramp to the ceiling; only the
+- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b + H2c + H3 + T1 + T2 done: a straight floor belt, a table at level
+  1 on a closed base, its side exits and its button, a pad on the floor; and one that climbs a ramp to the ceiling, over a box or another belt; only the
   «Benchmark» has them): `LevelData.conveyors?:
   LevelConveyor[]` (`{ id, input, output, cells, exits?, button? }`,
   each cell `{ x, z, piece, height }`: all `suelo` at height 1, or `suelo` cells (or none), a `rampa` of 2 and one `techo`
@@ -225,6 +225,10 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   sealed meanwhile, `LevelGrid.seal`); with no route the box stays on the input, pickable (`beltBlocked`).
   Up a ramp (T1) the run is measured along the surface, and `ConveyorState.ride` (only on such a belt: `y`, `pitch`) holds
   the box's pose, closed-form in the distance covered (`beltProfile` `restOnSurface`); the ride back retraces it.
+  Under a ceiling run (T2) `core/conveyors` `ceilingCellsOf` says what stands on each cell's floor: a floor belt crossing it
+  or its side exit (solid, as they are) or plain floor, where the body never goes but the low forks and their load do
+  (`CollisionWorld` `ceilings` / `setForksRaised`, `LevelGrid.isLow`, `GameState.forksUnderCeiling`: they never rise there),
+  for `UNDER_CEILING_STACK` = 1 box; the solver has the same cells as `low`. A box riding overhead is in its input's slot.
   State: `GameSnapshot.conveyors` (`ConveyorState { id, phase, boxId, progress, running, direction, travel, presses,
   accepted }`). The drop counts as the move; the ride counts none. **Its button** (H2; H2b: a pad on the floor;
   `LevelConveyor.button`: a floor cell of its own beside the input, never a static, driven onto from a free floor side,
@@ -488,7 +492,8 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   `travel` decreases. A side exit is a tray of the same table (`BeltPlacement.trays`): the band's rail opens along its cell and
   its deck reaches the band. A belt that climbs (T1) is built by pieces along `beltProfile` (a closed wedge under the ramp, a
   thin top hung from side rods, `BELT_ROD`, past it); its ramp, ceiling run and high exit each ghost like a rack bay
-  (`BeltPiece` over `RackBay`) with the box on them, never the exit's cue. Sounds: `beltDivert`, `beltDrop`
+  (`BeltPiece` over `RackBay`) with the box on them, never the exit's cue; the volumes they hold have heights, so a box or a
+  zone under the ceiling run (T2) makes it ghost softly instead, and so do the low exits' cues (`Occluder.reveals`). Sounds: `beltDivert`, `beltDrop`
   (also on `beltReturned`), `beltHum` (the whole run, either way), `beltLand`, `buttonClick` / `buttonRefused` (on
   `beltButton`). The control hint reads «Espacio recoger / dejar / pulsar» only in a level with a button
   (`UIState.beltButton`).

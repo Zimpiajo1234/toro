@@ -113,6 +113,45 @@ export function beltPathOf(level: Pick<LevelData, 'storage'>, conveyor: LevelCon
   return [{ x: units.input.x, z: units.input.z }, ...cells.map((c) => ({ x: c.x, z: c.z })), { x: exit.x, z: exit.z }];
 }
 
+/**
+ * What stands under a ceiling cell (docs/CONVEYOR.md T2): `floor` = plain floor, where a box may rest (on a zone or not);
+ * `belt` = a floor belt crossing under it; `exit` = a floor belt's side exit. Nothing else ever does (validateLevel).
+ */
+export type UnderCeiling = 'floor' | 'belt' | 'exit';
+
+/** A ceiling cell («techo») of a level's belts: its cell and what stands under it. */
+export interface CeilingCell extends CellPos {
+  readonly under: UnderCeiling;
+}
+
+/**
+ * Most boxes a floor cell under a ceiling run holds (T2). Its belly hangs at 1.455 and a load rides 0.34 over the stack
+ * level its forks stand at, 0.64 to a level: set down on the floor it tops out at 0.98, onto another box at 1.62, so only
+ * the floor itself fits (render/dims has the measures; render/storage/conveyorCeiling.test.ts holds this to them).
+ */
+export const UNDER_CEILING_STACK = 1;
+
+/**
+ * Every ceiling cell of the level (none → an empty list), belt by belt, from its input on: the one place that says which
+ * cells have something over them. Over plain floor the forklift's body never goes in, but its low forks reach in, empty
+ * or loaded; over a belt or its side exit the cell is as solid as they are. A ramp and a high end exit are none of
+ * these: solid down to the floor, for good.
+ */
+export function ceilingCellsOf(level: Pick<LevelData, 'conveyors' | 'storage'>): CeilingCell[] {
+  const belts = conveyorsOf(level);
+  const same = (a: CellPos) => (b: CellPos) => a.x === b.x && a.z === b.z;
+  return belts.flatMap((belt) =>
+    belt.cells
+      .filter((cell) => cell.piece === 'techo')
+      .map(({ x, z }): CeilingCell => {
+        const here = same({ x, z });
+        const crossed = belts.some((other) => other.cells.some((cell) => cell.piece !== 'techo' && here(cell)));
+        const exit = storageOf(level).some((unit) => unit.skin === 'beltOut' && here(unit));
+        return { x, z, under: crossed ? 'belt' : exit ? 'exit' : 'floor' };
+      }),
+  );
+}
+
 /** Index (in conveyorsOf) of the belt whose input or exit (its end one or a side one) is unit `unitId`, or -1. */
 export function conveyorOfUnit(level: Pick<LevelData, 'conveyors'>, unitId: string): number {
   return conveyorsOf(level).findIndex((c) => c.input === unitId || c.output === unitId || isSideExit(c, unitId));

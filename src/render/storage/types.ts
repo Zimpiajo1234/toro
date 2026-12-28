@@ -25,9 +25,12 @@ export interface Occluder {
   readonly bounds: Box3;
   /**
    * A storage unit's own volume (a rack's bounds, a truck's bed columns): a box reaching into it is the unit's (in one
-   * of its levels, or the load going in or out) and never makes the piece ghost.
+   * of its levels, or the load going in or out) and never makes the piece ghost. A box below a volume's bottom does not
+   * reach into it: under a ceiling belt (docs/CONVEYOR.md T2) it is hidden like any other. Several = any of them.
    */
-  readonly holds?: Box3;
+  readonly holds?: Box3 | readonly Box3[];
+  /** What else it must not hide, besides the actors, the boxes and the zones: it ghosts softly while it does. */
+  readonly reveals?: readonly Box3[];
   /**
    * `hiding`: it covers an actor. `soft`: only resting boxes or zones (not the forklift or its load): a storage piece
    * then fades just a little (its cues never fade); a shelf ignores it.

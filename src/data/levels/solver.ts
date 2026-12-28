@@ -81,7 +81,7 @@ import {
 } from '../../core/types';
 import { assignBoxes, criteriaOf, levelDestinies, meets, sortableOf, usesSymbols, type Sortable } from '../../core/sorting';
 import { STORAGE_SKINS, hasStorage, slotIdOf, storageColumnsOf, type StorageColumnRef } from '../../core/storage';
-import { beltExitIdsOf, beltExitRulesOf, beltRoute, conveyorsOf, type BeltExitRule } from '../../core/conveyors';
+import { UNDER_CEILING_STACK, beltExitIdsOf, beltExitRulesOf, beltRoute, ceilingCellsOf, conveyorsOf, type BeltExitRule } from '../../core/conveyors';
 
 /* ------------------------------------------------------------------ */
 /* Grid model                                                          */
@@ -148,9 +148,14 @@ export class LevelGrid {
   readonly size: { width: number; depth: number };
   /**
    * 1 where a shelf, a plant, a storage column inside the map or a belt's cell stands (a truck's door cells are floor,
-   * and so is a belt's button pad).
+   * and so is a belt's button pad): where the forklift never stands.
    */
   readonly solid: Uint8Array;
+  /**
+   * Per cell: 1 on the floor under a ceiling run (docs/CONVEYOR.md T2), `solid` too: the forklift never stands there,
+   * but the box ahead of it goes in, is set down (one: `capacity`) and is taken out again, always with the forks down.
+   */
+  readonly low: Uint8Array;
   /**
    * Per cell: 1 on a belt's button pad (docs/CONVEYOR.md H2b): floor the forklift drives over, empty or carrying, but
    * never a drop (no box rests there) and never where it stands to pick or drop (there the action presses the button).
@@ -232,6 +237,7 @@ export class LevelGrid {
     this.columns = columns;
     this.posCount = posCount;
     this.solid = new Uint8Array(this.cellCount);
+    this.low = new Uint8Array(this.cellCount);
     this.pads = new Uint8Array(this.cellCount);
     this.steps = new Array<ZoneCriteria[] | null>(this.posCount).fill(null);
     this.kind = new Uint8Array(this.posCount).fill(POS_FLOOR);
@@ -315,6 +321,11 @@ export class LevelGrid {
         this.pads[pad] = 1;
         for (const exit of exits) pressFrom[exit] = [pad];
       }
+    }
+    for (const cell of ceilingCellsOf(level)) {
+      if (cell.under !== 'floor' || !this.inMap(cell.x, cell.z)) continue;
+      this.low[this.index(cell.x, cell.z)] = 1;
+      this.capacity[this.index(cell.x, cell.z)] = Math.min(this.stackLimit, UNDER_CEILING_STACK);
     }
     this.pressFrom = pressFrom;
     this.feeds = feeds;
@@ -607,6 +618,11 @@ export function isFree(grid: LevelGrid, occupancy: Int16Array, cell: number): bo
   return cell >= 0 && cell < grid.cellCount && grid.solid[cell] === 0 && occupancy[cell] === -1;
 }
 
+/** The box ahead of the forklift can be there: free floor, or free floor under a ceiling run (T2: LevelGrid.low). */
+export function isBoxFree(grid: LevelGrid, occupancy: Int16Array, cell: number): boolean {
+  return cell >= 0 && cell < grid.cellCount && (grid.solid[cell] === 0 || grid.low[cell] === 1) && occupancy[cell] === -1;
+}
+
 /** Cells the empty forklift can drive to: 4-connected floor without shelves, plants or boxes. */
 export function reachableFrom(grid: LevelGrid, occupancy: Int16Array, start: number): Uint8Array {
   const region = new Uint8Array(grid.cellCount);
@@ -647,7 +663,8 @@ export function regionShift(grid: LevelGrid, occupancy: Int16Array, region: Uint
   const free = (c: number) => c >= 0 && c < grid.cellCount && grid.solid[c] === 0 && occupancy[c] === -1;
   // Lifting may open `from` onto floor the forklift could not reach before: then everything needs a search.
   let joins = false;
-  for (let d = 0; d < 4 && !grid.isStorage(from); d++) {
+  // (Nor does lifting from under a ceiling run, or dropping there: no floor for the forklift.)
+  for (let d = 0; d < 4 && !grid.isStorage(from) && grid.solid[from] === 0; d++) {
     const n = grid.step(from, d);
     if (free(n) && region[n] === 0) joins = true;
   }
@@ -730,7 +747,9 @@ export interface CarryDrops {
  * stack column with room (a locked box included; through the door of a truck). A turn never puts the box into storage.
  * A start pose with the box inside a storage column (just lifted out of it) can only back straight out. The forklift
  * drives over a belt's button pad but never drops while it stands there (the action would press the button): no drop
- * leaves it on one. Chains are the cheapest ones, a step back (grid.reverse) counting double, so a chain only backs up
+ * leaves it on one. Under a ceiling run (T2: LevelGrid.low) only the box ahead goes, never the
+ * forklift, and only with the forks down: not a box lifted off the top of a stack before the forklift has backed away
+ * from it, and no box goes up onto a stack from under one. Chains are the cheapest ones, a step back (grid.reverse) counting double, so a chain only backs up
  * when that saves driving.
  */
 export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stacks, starts: readonly number[]): CarryDrops {
@@ -761,6 +780,8 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
   /** Poses in the order they were settled (cheapest first). */
   const queue: number[] = [];
   const free = (cell: number) => cell >= 0 && solid[cell] === 0 && occupancy[cell] === -1;
+  const low = grid.low;
+  const boxFree = (cell: number) => cell >= 0 && (solid[cell] === 0 || low[cell] === 1) && occupancy[cell] === -1;
   const targets = grid.targets;
   const stackable = (cell: number) =>
     cell >= 0 && solid[cell] === 0 && stacks[cell].length > 0 && stacks[cell].length < limit && !(targets && lockedAt(grid, stacks, cell));
@@ -811,7 +832,7 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
       record(front, cell, pose, -1);
       if (free(front)) {
         const ahead = links[front * 4 + dir];
-        if (free(ahead)) reach(front * 4 + dir, pose, c + 1);
+        if (boxFree(ahead)) reach(front * 4 + dir, pose, c + 1);
         else if (stackable(ahead)) record(ahead, front, pose, front * 4 + dir);
         else {
           // Facing a storage column from behind its front cell: one step on loads it, into any empty level of a shelves
@@ -827,10 +848,12 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
       }
       for (let turn = 1; turn < 4; turn += 2) {
         const d = (dir + turn) & 3;
-        if (!free(links[front * 4 + d])) continue;
+        const corner = links[front * 4 + d];
+        if (!boxFree(corner)) continue;
         const side = links[pose - dir + d];
-        if (free(side)) reach(pose - dir + d, pose, c + 1);
-        else if (stackable(side)) record(side, cell, pose, pose - dir + d);
+        if (boxFree(side)) {
+          if (occupancy[front] === -1 || (low[corner] === 0 && low[side] === 0)) reach(pose - dir + d, pose, c + 1);
+        } else if (stackable(side) && low[front] === 0 && low[corner] === 0) record(side, cell, pose, pose - dir + d);
       }
       if (reverse) {
         // Back up one cell: the box follows into the cell the forklift leaves.
@@ -868,10 +891,11 @@ export function carrySearch(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
         const front = links[pose];
         if (at === cell && front === drop) return chainOf(pose, -1);
         if (front === cell && free(front) && links[front * 4 + dir] === drop && !free(drop) && stackable(drop)) return chainOf(pose, front * 4 + dir);
-        if (at !== cell || free(drop) || !stackable(drop)) continue;
+        if (at !== cell || free(drop) || !stackable(drop) || low[front] === 1) continue;
         for (let turn = 1; turn < 4; turn += 2) {
           const d = (dir + turn) & 3;
-          if (links[pose - dir + d] === drop && free(links[front * 4 + d])) return chainOf(pose, pose - dir + d);
+          const corner = links[front * 4 + d];
+          if (links[pose - dir + d] === drop && boxFree(corner) && low[corner] === 0) return chainOf(pose, pose - dir + d);
         }
       }
       return undefined;
@@ -889,6 +913,7 @@ export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
   const found = new Uint8Array(grid.cellCount * 4);
   const queue: number[] = [];
   const free = (cell: number) => isFree(grid, occupancy, cell);
+  const boxFree = (cell: number) => isBoxFree(grid, occupancy, cell);
   const add = (pose: number) => {
     if (found[pose] === 0) {
       found[pose] = 1;
@@ -908,7 +933,7 @@ export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
     // `before` is the cell next to the target on the side the forklift comes from, facing `dir`.
     const before = grid.step(target, (dir + 2) % 4);
     if (!free(before) || end[before] !== 1 || grid.pads[before] === 1) continue;
-    if (free(target)) {
+    if (boxFree(target)) {
       add(before * 4 + dir); // facing the free target: drop on it
     } else if (stackable) {
       // A forward step from one cell further back brings the stack ahead (the forklift ends on `before`).
@@ -917,7 +942,8 @@ export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
       // A turn on `before` brings it to the side: the box sweeps the diagonal (the forklift stays on `before`).
       for (const turn of TURNS) {
         const from = (dir + turn) % 4;
-        if (free(grid.step(grid.step(before, from), dir))) add(before * 4 + from);
+        const corner = grid.step(grid.step(before, from), dir);
+        if (boxFree(corner) && grid.low[corner] === 0 && grid.low[grid.step(before, from)] === 0) add(before * 4 + from);
       }
     }
   }
@@ -925,18 +951,24 @@ export function carryBackTo(grid: LevelGrid, occupancy: Int16Array, stacks: Stac
     const pose = queue[q];
     const cell = pose >> 2;
     const dir = pose & 3;
-    // Only a pose whose box is over free floor can be the result of a step.
-    if (!free(grid.step(cell, dir))) continue;
+    // Only a pose whose box is over free floor (under a ceiling run too) can be the result of a step.
+    const box = grid.step(cell, dir);
+    if (!boxFree(box)) continue;
     // Reached by a forward step from the cell behind.
     const behind = grid.step(cell, (dir + 2) % 4);
     if (free(behind)) add(behind * 4 + dir);
     // Reached by a turn in place from a pose facing a side (the box swept the diagonal toward `dir`).
     for (const turn of TURNS) {
       const from = (dir + turn) % 4;
-      if (free(grid.step(grid.step(cell, from), dir))) add(cell * 4 + from);
+      const corner = grid.step(grid.step(cell, from), dir);
+      if (!boxFree(corner)) continue;
+      // A box still up over the stack it was lifted off does not swing in under a ceiling run.
+      const start = grid.step(cell, from);
+      if (start >= 0 && occupancy[start] !== -1 && (grid.low[corner] === 1 || grid.low[box] === 1)) continue;
+      add(cell * 4 + from);
     }
     // Reached by backing up from the cell ahead.
-    if (grid.reverse) add(grid.step(cell, dir) * 4 + dir);
+    if (grid.reverse && free(box)) add(box * 4 + dir);
   }
   return found;
 }
@@ -975,7 +1007,7 @@ export function validDrop(grid: LevelGrid, lifted: Stacks, from: number, drop: n
     return steps !== null && meets(steps[0], boxOfCode(box));
   }
   if (grid.feeds[drop].length > 0) return routeOf(grid, lifted, drop, box) === drop;
-  return grid.isStorage(drop) || (grid.solid[drop] === 0 && grid.pads[drop] === 0 && !lockedAt(grid, lifted, drop));
+  return grid.isStorage(drop) || ((grid.solid[drop] === 0 || grid.low[drop] === 1) && grid.pads[drop] === 0 && !lockedAt(grid, lifted, drop));
 }
 
 /** Compact, unique text of a state: the non-empty stacks by cell, then the reachable region (its lowest cell). */

@@ -22,14 +22,15 @@ const CEILING = source(ceilingText, FILE);
 const grid = new LevelGrid(CEILING.level);
 
 describe('a belt with a ramp and a ceiling run in the level tools', () => {
-  it('its end exit is a slot at level 2 only its input feeds; its cells, that exit and the ground under them, full obstacles', () => {
+  it('its end exit is a slot at level 2 only its input feeds; its cells and that exit, full obstacles to the forklift; a box only goes under its ceiling (T2)', () => {
     const [input, exit] = ['e1:0:1', 's1:0:2'].map((id) => grid.positionOfSlot(id));
     expect([grid.feeds[input], grid.fedBy[exit]]).toEqual([[exit], input]);
     const { cells } = conveyorsOf(CEILING.level)[0];
     const none = stacksOf(grid, CEILING.level);
-    for (const { x, z } of [...cells, { x: 3, z: 0 }]) {
-      expect(grid.solid[grid.index(x, z)], `${x},${z}`).toBe(1);
-      expect(validDrop(grid, none, grid.index(1, 8), grid.index(x, z), 'x'), `${x},${z}`).toBe(false);
+    for (const { x, z, piece } of [...cells, { x: 3, z: 0, piece: 'final' }]) {
+      const under = piece === 'techo';
+      expect([grid.solid[grid.index(x, z)], grid.low[grid.index(x, z)]], `${x},${z}`).toEqual([1, under ? 1 : 0]);
+      expect(validDrop(grid, none, grid.index(1, 8), grid.index(x, z), 'x'), `${x},${z}`).toBe(under);
     }
   });
 

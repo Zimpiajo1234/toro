@@ -78,6 +78,7 @@ export class Interaction {
   private readonly halfDepth: number;
   private readonly reach: number;
   private readonly bodyRadius: number;
+  private readonly loadRadius: number;
   private readonly boxHalf: number;
   private readonly pickupRadiusSq: number;
   private readonly pickupCos: number;
@@ -107,6 +108,7 @@ export class Interaction {
     const f = config.forklift;
     this.reach = f.forkReach;
     this.bodyRadius = f.bodyRadius;
+    this.loadRadius = f.carriedBoxRadius;
     this.boxHalf = config.box.size / 2;
     this.pickupRadiusSq = f.pickupRadius * f.pickupRadius;
     this.pickupCos = Math.cos(degToRad(f.pickupAngleDeg));
@@ -120,7 +122,8 @@ export class Interaction {
    * point may stand on the bed beyond). A box in storage (any skin) is only a candidate as the one the aim designates
    * (StorageAim: the aimed column's box at the aimed level, the one the forks stand at: a shelf's box, or a stack's top
    * box, never one under another: LevelGrid.liftableAt). A locked box (levels with storage: resting on its destined
-   * zone or slot) never is.
+   * zone or slot) never is. Under a ceiling run (docs/CONVEYOR.md T2) a box is taken with the forks down only, and with the
+   * forks in under one nothing is lifted off a stack beside it (the box would come through the belt).
    */
   findPickTarget(): number {
     const f = this.forklift;
@@ -131,6 +134,7 @@ export class Interaction {
     let best = -1;
     let bestSq = Infinity;
     const aim = this.aim;
+    const under = this.world.hasCeilings && this.world.underCeiling(px, pz, this.loadRadius);
     const aimed = aim.column >= 0 ? this.grid.liftableAt(aim.column, aim.level) : -1;
     for (let i = 0; i < this.boxes.length; i++) {
       const b = this.boxes[i];
@@ -143,6 +147,8 @@ export class Interaction {
         if (i !== aimed) continue;
         ignoreColumn = aim.column;
       } else if (cell && this.grid.boxAt(cell.x, cell.z) !== i) continue; // only the top of a floor stack
+      else if (cell && this.world.raised && this.grid.isLow(cell.x, cell.z)) continue;
+      else if (under && b.level > 0) continue;
       // The stack's base stands for the whole cell in collisions (a box on a shelf has no collider of its own).
       if (cell) {
         const base = this.grid.baseAt(cell.x, cell.z);
@@ -179,6 +185,8 @@ export class Interaction {
    * forks still on their way to the selected level, the load in a doorway short of the reach or with the forks away
    * from the level chosen), nothing. A dock's door cells are plain floor otherwise. A belt's button pad (docs/CONVEYOR.md
    * H2b) never takes a box: with the fork point over one, nothing (the gentle actionIdle), and it is never a candidate.
+   * The floor under a ceiling run (T2) takes one with the forks down; with the load in under one, a stack beside it does
+   * not (the box would have to rise through the belt).
    */
   findDrop(box: Sortable, out: DropChoice): boolean {
     const f = this.forklift;
@@ -202,6 +210,8 @@ export class Interaction {
     }
     if (this.grid.padAt(cellX, cellZ) >= 0) return false;
 
+    const world = this.world;
+    const under = world.hasCeilings && world.underCeiling(px, pz, this.loadRadius);
     let nearestSq = Infinity;
     let nearestX = 0;
     let nearestZ = 0;
@@ -217,6 +227,8 @@ export class Interaction {
     for (let z = cellZ - 1; z <= cellZ + 1; z++) {
       for (let x = cellX - 1; x <= cellX + 1; x++) {
         if (!this.grid.canTakeBox(x, z) || this.lockedAt(x, z)) continue;
+        if (world.raised && this.grid.isLow(x, z)) continue;
+        if (under && this.grid.height(x, z) > 0) continue;
         const wx = x + 0.5 - this.halfWidth;
         const wz = z + 0.5 - this.halfDepth;
         const dSq = (wx - px) * (wx - px) + (wz - pz) * (wz - pz);

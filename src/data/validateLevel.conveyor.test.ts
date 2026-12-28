@@ -344,11 +344,59 @@ describe('validateLevel: belts with a ramp and a ceiling run (T1)', () => {
       expect(withExit(z)).toBe(`beltExits[1] stands beside the ${piece} piece at 0,${z}: side exits open off floor pieces («suelo») only so far`);
   });
 
-  it('nothing stands on or under the ramp, the ceiling run or the high exit', () => {
-    for (const z of [3, 2, 1, 0]) {
+  it('nothing stands on or under the ramp or the high exit; under the ceiling run (T2) one box, or a zone for one, and nothing else', () => {
+    const withBox = (z: number) => {
       const raw = climbing([S, R, R, T]);
       (raw.boxes as Raw[])[0] = { id: 'b1', color: 'blue', symbol: 'circle', x: 0, z };
-      expect(fails(raw), `0,${z}`).not.toBeNull();
+      return raw;
+    };
+    for (const z of [4, 3, 2, 0]) expect(fails(withBox(z)), `0,${z}`).not.toBeNull();
+    expect(fails(withBox(1))).toBeNull();
+    const zone = climbing([S, R, R, T]);
+    Object.assign((zone.zones as Raw[])[0], { x: 0, z: 1 });
+    expect(fails(zone)).toBeNull();
+    const stack = withBox(1);
+    stack.stackLimit = 2;
+    Object.assign((stack.boxes as Raw[])[1], { x: 0, z: 1 });
+    expect(fails(stack)).toBe('stack at 0,1 is under the ceiling run of conveyors[0]: only 1 box fits there');
+    const plant = climbing([S, R, R, T]);
+    (plant.decor as Raw).plants = [{ x: 0, z: 1 }];
+    expect(fails(plant)).not.toBeNull();
+    const start = climbing([S, R, R, T]);
+    Object.assign(start.forklift as Raw, { x: 0, z: 1 });
+    expect(fails(start)).not.toBeNull();
+  });
+
+  /** The belt of climbing() north along x = 3, and a floor belt over `floor` cells, whichever comes first in the list. */
+  function crossing(ends: [Raw, Raw], floor: { x: number; z: number }[], floorFirst: boolean): Raw {
+    const raw = climbing([R, R, T, T]);
+    const [input, output] = units(raw);
+    input.x = output.x = 3;
+    for (const cell of cells(raw)) cell.x = 3;
+    Object.assign((raw.boxes as Raw[])[0], { x: 5, z: 6 });
+    Object.assign((raw.zones as Raw[])[0], { x: 6, z: 6 });
+    (raw.boxes as Raw[]).push({ id: 'b3', color: 'coral', symbol: 'square', x: 6, z: 5 });
+    const low: Raw = { cells: floor };
+    const own = belt(raw);
+    if (floorFirst) {
+      raw.storage = [ends[0], input, ends[1], output];
+      raw.conveyors = [{ ...low, input: 'e1', output: 's1' }, { ...own, input: 'e2', output: 's2' }];
+    } else {
+      raw.storage = [input, ends[0], output, ends[1]];
+      raw.conveyors = [own, { ...low, input: 'e2', output: 's2' }];
     }
+    return raw;
+  }
+
+  it('a floor belt crosses under the ceiling run from side to side, whichever is listed first; never along it', () => {
+    const across: [Raw, Raw] = [
+      { skin: 'beltIn', x: 1, z: 1, access: { kind: 'front', facing: 'west' }, columns: [[null]] },
+      { skin: 'beltOut', x: 5, z: 1, access: { kind: 'belt', facing: 'west' }, columns: [[{ color: 'coral' }]] },
+    ];
+    const under = [2, 3, 4].map((x) => ({ x, z: 1 }));
+    for (const floorFirst of [true, false]) expect(fails(crossing(across, under, floorFirst)), `${floorFirst}`).toBeNull();
+    // Over a ramp cell, no.
+    const low = crossing([{ ...across[0], z: 3 }, { ...across[1], z: 3 }], under.map(({ x }) => ({ x, z: 3 })), true);
+    expect(fails(low)).not.toBeNull();
   });
 });

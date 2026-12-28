@@ -192,7 +192,7 @@ Su fila dice `sound: 'metal'`:
 
 ## Nivel Benchmark (solo Modo prueba)
 
-- Archivo: `src/data/levels/especiales/benchmark.level` (id `benchmark`, orden 100, 12×9, `limit: 2`, ventanas norte 8-9
+- Archivo: `src/data/levels/especiales/benchmark.level` (id `benchmark`, orden 100, 16×9, `limit: 2`, ventanas norte 8-9
   y oeste 2-4). El registro lo carga aparte (`SPECIAL_LEVELS`, `getSpecialLevel(BENCHMARK_ID)`; docs/LEVELS.md): nunca
   entra en `LEVELS` ni en ProgressStore (tiempos y desbloqueos van por los ids de `LEVELS`). Contenido y cadena de
   deducción: sus líneas `nota:`; lo comprueban `benchmark.test.ts` y `benchmarkPlayable.test.ts` (piloto automático a
@@ -204,8 +204,11 @@ Su fila dice `sound: 'metal'`:
   estanterías de madera que había al lado para comparar se quitaron (2026-12-28, a petición del usuario). La trampa (el menta ◆ en el hueco «menta», que es del
   «◆» de encima), el hueco equivocado (el menta ▲ en el «◆»: se cambian aparcando uno en el hueco libre de arriba) y un
   coral ◆ aparcado arriba en S.
-- Medido (`npm run levels -- benchmark`, 2026-12-28, sin obstáculos): movimientos 16 (exacto), extra 2, bloqueos 5,
-  trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 3 (8 con ellos), libre 78 % (70 % con ellos), ambiguas 13, callejones 0 en 60 estados;
+  Desde T2 de docs/CONVEYOR.md, el «●» de R está en el hueco de arriba de su segunda columna (antes, abajo): la salida en
+  alto de la segunda cinta lo tapaba desde la cámara por defecto.
+- Medido (`npm run levels -- benchmark`, 2026-12-28, con la segunda cinta cruzando la primera): movimientos 16 (exacto),
+  extra 2, bloqueos 5, trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 7, libre 83 %, ambiguas 13,
+  callejones 0 en 60 estados (antes de girarla, a 12×9 y sin obstáculos: estrechas 3, libre 78 %; con ellos, 8 y 70 %);
   sus 9 objetivos `dificultad:` se cumplen. Mínimo del contador de movimientos: 16 (`levelMinimums.json`).
 - Antes de ella (2026-12-28, con la cinta del suelo, su botón y su salida lateral): movimientos 15 (exacto), extra 2,
   bloqueos 5, trampas 13, repartos 1, huecos 12 (6 con pista, 6 libres), camión 4 (3 con pista, 1 libre), cinta 1 (1

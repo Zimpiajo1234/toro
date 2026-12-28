@@ -534,6 +534,18 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   `e2:0:1` y no en (11,8), y otras casillas finales en dos jugadas; `autopilot60` / `autopilot20`, **15897 / 5812** frames,
   **1792 / 587** marcha atrás y **17** pulsaciones de F / V (tres más en `beltIn`, por ese aparcamiento). `storage`,
   `targets` y `start`, iguales.
+- **Regenerada con el cruce** (T2 de docs/CONVEYOR.md, 2026-12-28: la segunda cinta del Benchmark, girada para pasar por
+  encima de la primera, y el mapa a 16 columnas). Todas las diferencias son del Benchmark (el nivel de prueba de los
+  camiones, byte a byte igual) y todas salen del mapa, no de las reglas:
+  - `storage`: `e2` pasa a (13,1), mirando al este, y `s3` a (6,1); la línea de `c2`, «c2 e2 (13,1) → 12,1 11,1 10,1 9,1 8,1 7,1
+    → s3 (6,1) · … · botón 13,2»; la de `c1`, igual. El «●» de `r1` pasa del hueco `r1:1:0` al `r1:1:2` (G lo tapaba). El azul
+    ✚ empieza en (6,3) y el menta ●, en (10,1), bajo el techo. `targets` y `start`, lo mismo con esos sitios.
+  - `metrics`: libre **78 → 83 %**, estrechas **3 → 7**, y en `belts` `cells` **4 → 7** y `ceiling` **1 → 4**.
+  - `solver`: 16 movimientos exactos, como antes; el coral ● va antes que el menta ●, y el amarillo ■ y el menta ▲ se
+    aparcan en (9,0).
+  - `autopilot60` / `autopilot20`: **19962 / 7164** frames (antes 15897 / 5812) y **3286 / 1077** marcha atrás (antes 1792 /
+    587), por los trayectos más largos; **16** pulsaciones de F / V (antes 17: dos más en `rack`, por el «●» arriba, y tres
+    menos en `beltIn`, donde ya no se aparca).
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
   una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 16 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización
