@@ -228,11 +228,12 @@ Una cinta puede tener **salidas laterales**: bandejas de la misma mesa pegadas a
 encima y el mismo rodapié. La caja **se desvía sola** (un «clac» suave y un giro redondo) a la **primera salida libre cuya
 pista encaja**, según avanza; si no hay ninguna, sigue hasta la final. Ojo: encajar no es ser la suya. Una caja que
 encaja en una pista parcial sale por ella aunque su sitio sea otro: zumba y se queda allí hasta que la devuelves con el
-botón. Así que el orden en que mandas las cajas importa.
+botón. Así que el orden en que mandas las cajas importa. En la parte de techo pueden ir también **en alto**, colgadas de
+sus propias varillas: debajo de ellas no cabe nada.
 
 Una cinta también puede **subir al techo**: una **rampa** de dos casillas, sobre la misma base negra, y una tirada en alto
 **sin base**, colgada de **varillas finas** por los lados, hasta una salida a la altura del **nivel 2**. La caja sube
-inclinándose con la cuesta. La entrada y el botón son los de siempre; la salida en alto solo la llena la cinta. **Debajo**
+inclinándose con la cuesta. La entrada y el botón son los de siempre; las salidas en alto solo las llena la cinta. **Debajo**
 de la parte de techo cabe una caja en el suelo: la carretilla no pasa, pero mete la horquilla **baja** para cogerla o
 dejarla (ahí dentro la horquilla no sube). Y puede **cruzar** por encima de otra cinta de suelo: las dos funcionan a la
 vez, cada una con su color y su botón. Si la rampa o la parte alta tapan la carretilla, se vuelven **fantasma**, como las
@@ -253,8 +254,8 @@ pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunc
 «no» suave, y nada se mueve. Se pasa por encima como por el suelo, pero nunca se deja una caja en ella. En los niveles
 con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
 cintas: la del suelo (de (8,5) a (8,3), con una salida lateral «coral» en (9,4) y el botón en (7,5), justo al lado de la
-entrada) y la que sube (de (13,4) a (6,4), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella;
-su botón, en (13,5)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+entrada) y la que sube (de (13,4) a (6,4), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella, con
+una salida lateral en alto «●» en (9,3) para el coral ●; su botón, en (13,5)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
 
 ## Sonidos de la carretilla
 

@@ -11,7 +11,7 @@
             "z": 0,
             "w": 2,
             "access": { "kind": "front", "facing": "south" },
-            "columns": [[{ "color": "mint" }, { "symbol": "diamond" }, null], [{ "symbol": "circle" }, null, null]]
+            "columns": [[{ "color": "mint" }, { "symbol": "diamond" }, null], [null, null, null]]
           },
           {
             "id": "r2",
@@ -86,6 +86,16 @@
             "access": { "kind": "belt", "facing": "east" },
             "columns": [[{ "color": "mint", "symbol": "circle" }]],
             "baseLevel": 2
+          },
+          {
+            "id": "s4",
+            "skin": "beltOut",
+            "x": 9,
+            "z": 3,
+            "w": 1,
+            "access": { "kind": "belt", "facing": "south" },
+            "columns": [[{ "symbol": "circle" }]],
+            "baseLevel": 2
           }
         ],
         "boxes": [
@@ -108,7 +118,7 @@
           "r1:0:0 cell 4,0 front 4,1 south · mint/*",
           "r1:0:1 cell 4,0 front 4,1 south · */diamond",
           "r1:0:2 cell 4,0 front 4,1 south · libre",
-          "r1:1:0 cell 5,0 front 5,1 south · */circle",
+          "r1:1:0 cell 5,0 front 5,1 south · libre",
           "r1:1:1 cell 5,0 front 5,1 south · libre",
           "r1:1:2 cell 5,0 front 5,1 south · libre",
           "r2:0:0 cell 2,6 front 2,5 north · libre",
@@ -125,22 +135,22 @@
           "e2:0:1 cell 13,4 front 14,4 east · libre",
           "s1:0:1 cell 8,3 front 8,4 south · coral/cross",
           "s2:0:1 cell 9,4 front 8,4 west · coral/*",
-          "s3:0:2 cell 6,4 front 7,4 east · mint/circle"
+          "s3:0:2 cell 6,4 front 7,4 east · mint/circle",
+          "s4:0:2 cell 9,3 front 9,4 south · */circle"
         ],
         "conveyors": [
           "c1 e1 (8,5) → 8,4 → s1 (8,3) · suelo@1 · salida s2 (9,4) en 8,4 · botón 7,5",
-          "c2 e2 (13,4) → 12,4 11,4 10,4 9,4 8,4 7,4 → s3 (6,4) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · botón 13,5"
+          "c2 e2 (13,4) → 12,4 11,4 10,4 9,4 8,4 7,4 → s3 (6,4) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · salida s4 (9,3) en 9,4 · botón 13,5"
         ]
       },
       "targets": {
         "rules": { "targetRules": true, "symbols": true, "forkRow": true },
-        "counts": { "zones": 2, "slots": 6, "truckLevels": 3, "beltExits": 3, "assignments": 1 },
+        "counts": { "zones": 2, "slots": 5, "truckLevels": 3, "beltExits": 4, "assignments": 1 },
         "destinies": [
           "z1 */triangle → blue/triangle (symbol)",
           "z2 blue/square → blue/square (exact)",
           "r1:0:0 mint/* → mint/triangle (color)",
           "r1:0:1 */diamond → mint/diamond (symbol)",
-          "r1:1:0 */circle → coral/circle (symbol)",
           "r2:0:1 yellow/* → yellow/circle (color)",
           "r2:0:2 lavender/cross → lavender/cross (exact)",
           "r2:1:0 lavender/* → lavender/circle (color)",
@@ -149,7 +159,8 @@
           "t1:1:0 yellow/cross → yellow/cross (exact)",
           "s1:0:1 coral/cross → coral/cross (exact)",
           "s2:0:1 coral/* → coral/diamond (color)",
-          "s3:0:2 mint/circle → mint/circle (exact)"
+          "s3:0:2 mint/circle → mint/circle (exact)",
+          "s4:0:2 */circle → coral/circle (symbol)"
         ]
       },
       "metrics": {
@@ -159,11 +170,11 @@
         "extra": 2,
         "blockers": { "count": 5, "covering": ["b4", "b11", "b12", "b14"], "gatekeepers": ["b2"] },
         "narrow": 0,
-        "free": 86,
+        "free": 85,
         "ambiguous": 13,
         "traps": 15,
         "sortings": 1,
-        "slots": { "total": 12, "cued": 6, "free": 6 },
+        "slots": { "total": 12, "cued": 5, "free": 7 },
         "trucks": { "trucks": 1, "columns": 2, "levels": 4, "cued": 3, "free": 1, "loaded": 1 },
         "belts": {
           "belts": 2,
@@ -174,7 +185,7 @@
           "exits": 2,
           "cued": 2,
           "buttons": 2,
-          "sides": 1
+          "sides": 2
         }
       },
       "solver": {
@@ -192,8 +203,8 @@
           "yellow/circle 8,6@0 → r2:0:1 · 2,5",
           "coral/diamond r2:1:2 → s2:0:1 · 8,6",
           "coral/cross 8,8@0 → s1:0:1 · 8,6",
+          "coral/circle 13,1@0 → s4:0:2 · 14,4",
           "mint/circle 10,4@0 → s3:0:2 · 14,4",
-          "coral/circle 13,1@0 → r1:1:0 · 5,1",
           "yellow/square t1:0:0 → 16,9@0 · 16,8",
           "blue/cross 11,2@0 → t1:0:0 · 1,0",
           "yellow/square 16,9@0 → t1:0:1 · 1,0",
@@ -208,7 +219,7 @@
           "r1:0:0 accepts mint/* destined mint/triangle occupiedBy b11 satisfied false",
           "r1:0:1 accepts */diamond destined mint/diamond occupiedBy b12 satisfied false",
           "r1:0:2 accepts libre destined - occupiedBy - satisfied false",
-          "r1:1:0 accepts */circle destined coral/circle occupiedBy - satisfied false",
+          "r1:1:0 accepts libre destined - occupiedBy - satisfied false",
           "r1:1:1 accepts libre destined - occupiedBy - satisfied false",
           "r1:1:2 accepts libre destined - occupiedBy - satisfied false",
           "r2:0:0 accepts libre destined - occupiedBy - satisfied false",
@@ -225,7 +236,8 @@
           "e2:0:1 accepts libre destined - occupiedBy - satisfied false",
           "s1:0:1 accepts coral/cross destined coral/cross occupiedBy - satisfied false",
           "s2:0:1 accepts coral/* destined coral/diamond occupiedBy - satisfied false",
-          "s3:0:2 accepts mint/circle destined mint/circle occupiedBy - satisfied false"
+          "s3:0:2 accepts mint/circle destined mint/circle occupiedBy - satisfied false",
+          "s4:0:2 accepts */circle destined coral/circle occupiedBy - satisfied false"
         ],
         "boxes": [
           "b1 coral/circle 13,1@0 correct false locked false",
@@ -249,10 +261,10 @@
         "solved": true,
         "moves": 16,
         "counter": 16,
-        "frames": 17782,
-        "forkSteps": 14,
-        "forkStepsAt": { "rack": 7, "truck": 1, "beltIn": 6 },
-        "reverseFrames": 1291,
+        "frames": 18719,
+        "forkSteps": 16,
+        "forkStepsAt": { "rack": 7, "truck": 1, "beltIn": 8 },
+        "reverseFrames": 1509,
         "buttonPresses": 0,
         "log": [
           "b5 7,9@0 → 1,9@0[z2] ok 1/14",
@@ -265,9 +277,10 @@
           "b13 e1:0:1 → s2:0:1 ok 7/14 (cinta)",
           "b9 8,8@0 → e1:0:1",
           "b9 e1:0:1 → s1:0:1 ok 8/14 (cinta)",
+          "b1 13,1@0 → e2:0:1",
+          "b1 e2:0:1 → s4:0:2 ok 9/14 (cinta)",
           "b10 10,4@0 → e2:0:1",
-          "b10 e2:0:1 → s3:0:2 ok 9/14 (cinta)",
-          "b1 13,1@0 → r1:1:0 ok 10/14",
+          "b10 e2:0:1 → s3:0:2 ok 10/14 (cinta)",
           "b14 t1:0:0 → 16,9@0",
           "b7 11,2@0 → t1:0:0 ok 11/14",
           "b14 16,9@0 → t1:0:1 ok 12/14",
@@ -280,10 +293,10 @@
         "solved": true,
         "moves": 16,
         "counter": 16,
-        "frames": 6433,
-        "forkSteps": 14,
-        "forkStepsAt": { "rack": 7, "truck": 1, "beltIn": 6 },
-        "reverseFrames": 422,
+        "frames": 6729,
+        "forkSteps": 16,
+        "forkStepsAt": { "rack": 7, "truck": 1, "beltIn": 8 },
+        "reverseFrames": 493,
         "buttonPresses": 0,
         "log": [
           "b5 7,9@0 → 1,9@0[z2] ok 1/14",
@@ -296,9 +309,10 @@
           "b13 e1:0:1 → s2:0:1 ok 7/14 (cinta)",
           "b9 8,8@0 → e1:0:1",
           "b9 e1:0:1 → s1:0:1 ok 8/14 (cinta)",
+          "b1 13,1@0 → e2:0:1",
+          "b1 e2:0:1 → s4:0:2 ok 9/14 (cinta)",
           "b10 10,4@0 → e2:0:1",
-          "b10 e2:0:1 → s3:0:2 ok 9/14 (cinta)",
-          "b1 13,1@0 → r1:1:0 ok 10/14",
+          "b10 e2:0:1 → s3:0:2 ok 10/14 (cinta)",
           "b14 t1:0:0 → 16,9@0",
           "b7 11,2@0 → t1:0:0 ok 11/14",
           "b14 16,9@0 → t1:0:1 ok 12/14",

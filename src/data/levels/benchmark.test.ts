@@ -33,8 +33,8 @@ import {
  * The special levels (src/data/levels/especiales/, outside LEVELS) and the «Benchmark» of test mode: every storage
  * rack mechanic of docs/RACKS.md, the loading dock of docs/DOCKS.md and the conveyor belt of docs/CONVEYOR.md in one
  * clear warehouse (plan «estanterías almacenables + Benchmark», fase 3; muelles de carga, 2026-09-30; cinta
- * transportadora H1, 2026-10-01; su salida lateral, H3, 2026-12-28; una segunda cinta, con rampa y techo, T1, y su cruce por encima de la
- * primera, T2, 2026-12-28).
+ * transportadora H1, 2026-10-01; su salida lateral, H3, 2026-12-28; una segunda cinta, con rampa y techo, T1, su cruce por encima de la
+ * primera, T2, y su salida lateral en alto, T3, 2026-12-28).
  */
 
 const source = SPECIAL_LEVEL_SOURCES.find((s) => s.level.id === BENCHMARK_ID)!;
@@ -84,10 +84,10 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(level.size.depth).toBeLessThanOrEqual(11);
   });
 
-  it('asks for every kind of target: floor zones by symbol and exact, the belts\' exits by colour (a side one) and exact; slot cues of the three kinds and «libre» slots', () => {
+  it('asks for every kind of target: floor zones by symbol and exact, the belts\' exits by colour and by symbol (their side ones) and exact; slot cues of the three kinds and «libre» slots', () => {
     expect(new Set(level.zones.map((z) => matchKind(criteriaOf(z))))).toEqual(new Set(['symbol', 'exact']));
-    // The coral floor zone became the belt's side exit (H3).
-    expect(slots.filter((s) => s.unit.skin === 'beltOut').map((s) => matchKind(s.cue!))).toEqual(['exact', 'color', 'exact']);
+    // The coral floor zone became the first belt's side exit (H3), and the north rack's «●» slot the second one's (T3).
+    expect(slots.filter((s) => s.unit.skin === 'beltOut').map((s) => matchKind(s.cue!))).toEqual(['exact', 'color', 'exact', 'symbol']);
     const cues = slots.filter((s) => s.unit.skin === 'rack').map((s) => s.cue);
     expect(new Set(cues.filter((c) => c !== null).map((c) => matchKind(c!)))).toEqual(new Set(['color', 'symbol', 'exact']));
     expect(cues.some((c) => c === null)).toBe(true);
@@ -226,7 +226,7 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(stacks[exit].length).toBe(1);
   });
 
-  it('has a second belt with a ramp and a ceiling run (T1, turned in T2): from its input D west over the first belt to a high exit G only it reaches, its button beside D', () => {
+  it('has a second belt with a ramp and a ceiling run (T1, turned in T2): from its input D west over the first belt to a high exit G only it reaches, with a side exit K up there (T3), its button beside D', () => {
     const belt = level.conveyors![1];
     expect(belt.cells.map((c) => [c.x, c.z, c.piece, c.height])).toEqual([
       [12, 4, 'rampa', 1],
@@ -237,20 +237,34 @@ describe('Benchmark (especiales/benchmark.level)', () => {
       [7, 4, 'techo', 2],
     ]);
     expect(belt).toMatchObject({ id: 'c2', input: 'e2', output: 's3', button: { x: 13, z: 5 } });
-    expect(belt).not.toHaveProperty('exits');
+    expect(belt.exits).toEqual([{ unit: 's4', cell: 3 }]);
     const unitOf = (id: string) => storageOf(level).find((u) => u.id === id)!;
     expect(unitOf('e2')).toMatchObject({ skin: 'beltIn', x: 13, z: 4, access: { kind: 'front', facing: 'east' }, baseLevel: 1 });
     expect(unitOf('s3')).toMatchObject({ skin: 'beltOut', x: 6, z: 4, columns: [[{ color: 'mint', symbol: 'circle' }]], baseLevel: 2 });
-    // The high exit needs the belt: nothing else ever fills it, and its one box starts on the floor under its ceiling run (T2).
+    expect(unitOf('s4')).toMatchObject({ skin: 'beltOut', x: 9, z: 3, access: { kind: 'belt', facing: 'south' }, columns: [[{ symbol: 'circle' }]], baseLevel: 2 });
+    // The high exits need the belt: nothing else ever fills them, and G's one box starts on the floor under its ceiling run (T2).
     const exit = grid.positionOfSlot('s3:0:2');
+    const side = grid.positionOfSlot('s4:0:2');
     const entry = grid.positionOfSlot('e2:0:1');
-    expect([grid.feeds[entry], grid.fedBy[exit]]).toEqual([[exit], entry]);
+    expect([grid.feeds[entry], grid.fedBy[side], grid.fedBy[exit]]).toEqual([[side, exit], entry, entry]);
+    // Solid under both, down to the floor.
+    for (const at of [{ x: 6, z: 4 }, { x: 9, z: 3 }]) expect([grid.solid[cell(at)], grid.low[cell(at)]]).toEqual([1, 0]);
     const mint = level.boxes.filter((b) => b.color === 'mint' && b.symbol === 'circle');
     expect(mint.map((b) => [b.x, b.z, b.level])).toEqual([[10, 4, undefined]]);
-    // One move of the shortest plan; its button, like the first one's, is not needed.
+    // Its trap (T3), as the first one's: the mint ● fits K too, so the coral ● goes first. A move each in the shortest
+    // plan; its button, like the first one's, is not needed.
+    const code = (color: 'coral' | 'mint') => boxCode({ color, symbol: 'circle' });
+    const start = stacksOf(grid, level);
+    expect(routeOf(grid, start, entry, code('mint'))).toBe(side);
+    const filled = start.slice();
+    filled[side] = code('coral');
+    expect(routeOf(grid, filled, entry, code('mint'))).toBe(exit);
     const plan = shortestPlan().plan!;
-    expect(plan.filter((m) => m.drop === exit)).toEqual([expect.objectContaining({ from: cell({ x: 10, z: 4 }) })]);
-    expect(plan.some((m) => m.from === exit)).toBe(false);
+    expect(plan.filter((m) => m.drop === exit || m.drop === side)).toEqual([
+      expect.objectContaining({ from: cell({ x: 13, z: 1 }), drop: side }),
+      expect.objectContaining({ from: cell({ x: 10, z: 4 }), drop: exit }),
+    ]);
+    expect(plan.some((m) => m.from === exit || m.from === side)).toBe(false);
     // Its pad: floor, beside D, driven onto from its other three sides.
     const pad = cell(belt.button!);
     expect([grid.solid[pad], grid.pads[pad]]).toEqual([0, 1]);
@@ -339,6 +353,7 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(exits.map((c) => [c.unit.id, c.front.x, c.front.z])).toEqual([
       ...[belt.output, belt.exits![0].unit].map((id) => [id, last.x, last.z]),
       [high.output, lastHigh.x, lastHigh.z],
+      [high.exits![0].unit, high.cells[3].x, high.cells[3].z],
     ]);
     const loadable = storageColumnsOf(level).filter((c) => c.unit.access.kind !== 'belt');
     const columns = loadable.map((c) => ({ id: `${c.unit.id}:${c.column}`, front: c.front, facing: c.facing }));
@@ -504,10 +519,10 @@ describe('Benchmark (especiales/benchmark.level)', () => {
       next[move.drop] += stacks[move.from].slice(-1);
       stacks = next;
     }
-    // Every target ends full and locked: 2 zones + 6 slots with a cue + the belts' three exits (one box each) and the
+    // Every target ends full and locked: 2 zones + 5 slots with a cue + the belts' four exits (one box each) and the
     // truck's 2 bed columns (one box per level).
-    // (Past the positions, the first belt's arrivals: empty, no box of its exits may come back.)
-    expect(stacks.slice(grid.posCount)).toEqual(['']);
+    // (Past the positions, each belt's arrivals: empty, no box of its exits may come back.)
+    expect(stacks.slice(grid.posCount)).toEqual(['', '']);
     const ends = stacks.slice(0, grid.posCount);
     const targets = ends.map((stack, pos) => ({ stack, steps: grid.steps[pos] })).filter((t) => t.steps !== null);
     expect(targets).toHaveLength(11 + beds.length);
@@ -515,12 +530,12 @@ describe('Benchmark (especiales/benchmark.level)', () => {
     expect(ends.every((_, pos) => grid.steps[pos] === null || lockedAt(grid, stacks, pos))).toBe(true);
   });
 
-  it('metrics: repartos 1, huecos 12 (6 with a cue, 6 «libre»), camion 4 (3 with a cue, 1 «libre»), cinta 2 (1 floor cell and a side exit; a ramp and 4 ceiling cells; a button each), traps; its «dificultad:» targets all hold', () => {
+  it('metrics: repartos 1, huecos 12 (5 with a cue, 7 «libre»), camion 4 (3 with a cue, 1 «libre»), cinta 2 (1 floor cell; a ramp and 4 ceiling cells; a side exit and a button each), traps; its «dificultad:» targets all hold', () => {
     const m = levelMetrics(level, { skipMoves: true });
     expect(m.sortings).toBe(1);
-    expect(m.slots).toEqual({ total: 12, cued: 6, free: 6 });
+    expect(m.slots).toEqual({ total: 12, cued: 5, free: 7 });
     expect(m.trucks).toEqual({ trucks: 1, columns: 2, levels: 4, cued: 3, free: 1, loaded: 1 });
-    expect(m.belts).toEqual({ belts: 2, cells: 7, floor: 1, ramp: 2, ceiling: 4, exits: 2, cued: 2, buttons: 2, sides: 1 });
+    expect(m.belts).toEqual({ belts: 2, cells: 7, floor: 1, ramp: 2, ceiling: 4, exits: 2, cued: 2, buttons: 2, sides: 2 });
     expect(m.traps).toBeGreaterThan(0);
     expect(source.targets.map((t) => t.metric)).toEqual(expect.arrayContaining(['movimientos', 'repartos', 'huecos', 'camion', 'cinta', 'trampas', 'libre']));
     const failed = checkLevelTargets(level, source.targets).filter((c) => !c.ok);

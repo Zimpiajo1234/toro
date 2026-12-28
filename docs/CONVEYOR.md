@@ -1,8 +1,8 @@
 # Cinta transportadora (aspectos `beltIn` y `beltOut`)
 
 **Estado: la cinta de suelo (H1, H1b, H1c, H2, H2b, H2c y H3), confirmada por el usuario y fusionada en el PR #10
-(2026-12-28). Del sistema de techo, T1 (rampa y cinta de techo) hecho y aprobado por el usuario (2026-12-28), y T2
-(debajo y cruces) hecho (2026-12-28), a falta de que el usuario lo pruebe; T3, después.**
+(2026-12-28). Del sistema de techo, T1 (rampa y cinta de techo) y T2 (debajo y cruces), hechos y aprobados por el
+usuario (2026-12-28), y T3 (desvíos en alto), hecho (2026-12-28), por probar.**
 
 Una cinta lleva sola una caja desde su **entrada A**, donde la deja la carretilla, hasta su **salida final B**, que la
 carretilla no alcanza, o hasta una **salida lateral** antes. Encaja en el almacenaje común (docs/STORAGE.md): A, B y las
@@ -20,7 +20,7 @@ almohadilla **justo al lado de la máquina** (se pulsa con cualquier rumbo, tamb
 **desvíos**: salidas laterales con pista, bandejas de la misma mesa pegadas a un lado de la cinta, por las que la caja
 sale sola (la **primera libre cuya pista encaja**; si no hay ninguna, sigue hasta B). Desde **T1**, una cinta también
 **sube**: una rampa de dos casillas y una tirada de **techo**, colgada de varillas finas, hasta una B **en alto**, a nivel
-2. El Benchmark lleva dos cintas (la del suelo y la que sube) y cuatro niveles de prueba, una; los niveles 1–3 no cambian.
+2, también con salidas laterales allí arriba. El Benchmark lleva dos cintas (la del suelo y la que sube) y cinco niveles de prueba, una o dos; los niveles 1–3 no cambian.
 
 ## Decisiones
 
@@ -385,8 +385,8 @@ Decisiones de T1 (2026-12-28, al construirlo; para revisar):
 - **BQ. Nada debajo todavía**: en T1 las casillas de rampa, de techo y la B en alto son obstáculos completos. La panza de
   la cinta de techo queda a 1,455, por encima de una caja que viaja por una cinta de suelo (0,78 + 0,64 = 1,42): el cruce
   de T2 cabe (hay un test).
-- **BR. Lo de T2 y T3 ya tiene sitio**: `cinta techo + …` se lee y se rechaza con un «llega más adelante», igual que una
-  salida lateral en la rampa o en el techo.
+- **BR. Sitio para T2 y T3**: en T1, `cinta techo + …` y una salida lateral en el techo se leían y se rechazaban. Hechas
+  las dos, solo queda fuera, y para siempre, la lateral en la rampa (decisión CF).
 - **BS. El Benchmark** crece **una sola columna** (12×9), con la segunda cinta pegada al muro este, de sur a norte: es
   donde no tapa nada desde la cámara por defecto. Para hacerle sitio, el pasillo del lavanda ✚ pasa al borde nuevo y la
   estantería de madera del este queda de 2×2. Su caja, un **menta ●** en (9,3), y su salida, «menta ●» exacta. (Girada
@@ -406,7 +406,7 @@ Decisiones de T2 (2026-12-28, al construirlo; para revisar):
   sube** (F / V no hacen nada y tampoco sube sola para una pila de al lado o de más allá): se sale y entonces sube.
 - **BW. Debajo de la rampa y de la B en alto, nada**: siguen siendo sólidas hasta el suelo. Bajo la rampa está su base; bajo
   B cabría lo mismo que bajo el techo, pero su sitio es el final de la tirada y dejaría una caja escondida justo debajo de
-  una pista. Se puede abrir más adelante sin tocar los niveles que haya.
+  una pista. Lo mismo vale para una salida lateral en alto (decisión CG).
 - **BX. El cruce es una casilla de las dos cintas**: `% = cinta techo + cinta`. Para la cinta de suelo cuenta como una
   casilla más de su tirada, y para la de techo también: cada una se lee recta a través del cruce. Los ids siguen el orden
   de las entradas en la leyenda, y con ellos los colores. Una cinta de suelo **a lo largo** de una de techo se rechaza:
@@ -434,6 +434,30 @@ Decisiones de T2 (2026-12-28, al construirlo; para revisar):
   juntas, con el mismo dibujo entre ellas, y el mapa pasa a **17×10**; S se aparta al oeste y las cajas se reparten para que
   no quede ninguna casilla estrecha. El «●» de R vuelve abajo (G ya no lo tapa) y la casilla (7,4), antes cerrada, se
   trabaja desde el norte. Lo ata un test (`benchmark.test.ts`); el validador no lo exige: es diseño, no una regla del juego.
+
+El usuario dio el OK a T2 y al resto del Benchmark con ese margen (2026-12-28).
+
+Decisiones de T3 (2026-12-28, al construirlo; para revisar):
+- **CF. La misma salida lateral, a la altura de su casilla**: pegada a una casilla de techo queda a nivel 2, con la misma
+  ruta (`beltRoute`), el mismo giro, el mismo botón y las mismas pistas. En la **rampa**, nunca: la caja se desvía a una
+  bandeja a nivel, y ahí la cinta está en cuesta.
+- **CG. Debajo de una lateral en alto, nada**: sólida hasta el suelo, como la B en alto (BW). Una caja ahí quedaría
+  escondida bajo una pista, y así las dos salidas altas se leen y se comportan igual. Para el juego, el solver y el
+  validador es un obstáculo completo; tampoco la cruza otra cinta.
+- **CH. De qué cinta es**: de la que toca por un lado, de suelo o de techo; si toca dos, lo dice su id. La que va
+  **debajo** de un techo (`cinta techo + cinta salida`) es siempre de la cinta de suelo que toca.
+- **CI. Varillas**: la bandeja cuelga de **su propio par**, a la mitad de sus dos lados, y la tirada no lleva varilla
+  donde se abre (estaría en medio del paso); la de enfrente se queda.
+- **CJ. El giro justo al coronar**: en la primera casilla de techo la caja empieza a girar cuando su parte de atrás aún
+  apoya en la cresta; se sigue inclinando según lo que ha avanzado por la cinta y llega plana. Un test pasa la caja, ida y
+  vuelta, por cantos, varillas y rodapiés: no toca nada.
+- **CK. Fantasma propio**: la bandeja es una pieza más (como la B en alto): se atenúa sola, con la caja que lleva; su
+  pista, nunca.
+- **CL. El Benchmark, sin caja nueva**: la salida **K (9,3), «●»**, se queda con la pista «●» del hueco de abajo de R, que
+  pasa a «libre» (como E con la zona coral: BG). El coral ● viaja ahora por la c2, y el menta ●, que también encaja, tiene
+  que ir después: la trampa de la c1, en alto. Probado y descartado: «menta» con otro menta ▲ (la trampa de R se deshacía
+  sola: extra 2 → 1) y «●» con otro coral ● (17 movimientos); las dos con 15 cajas y un informe bastante más lento. En
+  (9,3) no estrecha ninguna casilla; en (10,3), sí.
 
 ## Las tres piezas
 
@@ -481,18 +505,21 @@ a 2.
   cuando importa; en el Benchmark, una lateral «coral» con su trampa, y un nivel de prueba nuevo,
   `pruebas/cinta-salidas.level`, con dos. Con el OK del usuario, el PR de la cinta del suelo.
   Confirmado por el usuario y fusionado, con todo lo anterior, en el PR #10 (2026-12-28).
-- **T1 · Rampa y cinta de techo — hecho (2026-12-28), por probar.** Decisiones BI–BS: `/ = cinta rampa` y `- = cinta
+- **T1 · Rampa y cinta de techo — hecho (2026-12-28).** Decisiones BI–BS: `/ = cinta rampa` y `- = cinta
   techo` en la gramática; la caja sube inclinándose con la cuesta y llega a una B en alto, a nivel 2, a la que solo llega
   la cinta; el botón la baja por el mismo camino; varillas a los lados; la parte alta se vuelve fantasma si tapa la
   carretilla; en el Benchmark, una segunda cinta con su botón, y un nivel de prueba nuevo, `pruebas/cinta-techo.level`.
   Aprobado por el usuario (2026-12-28).
-- **T2 · Debajo y cruces — hecho (2026-12-28), por probar.** Decisiones BT–CD: `cinta techo + …` en la gramática; una caja
+- **T2 · Debajo y cruces — hecho (2026-12-28).** Decisiones BT–CD: `cinta techo + …` en la gramática; una caja
   o una zona en el suelo bajo la cinta de techo, a las que se llega con la horquilla baja; el cruce sobre una cinta de
   suelo (`%`), cada una con su color y su botón, y sus cajas a la vez; el techo, fantasma suave sobre lo que tapa; en el
-  Benchmark, la segunda cinta girada para cruzar la primera; dos niveles de prueba nuevos.
-- **T3 · Desvíos en alto — después.** Salidas laterales en la cinta de techo y el ajuste final del Benchmark.
+  Benchmark, la segunda cinta girada para cruzar la primera; dos niveles de prueba nuevos. Aprobado por el usuario
+  (2026-12-28), con el margen de tres casillas (CE).
+- **T3 · Desvíos en alto — hecho (2026-12-28), por probar.** Decisiones CF–CL: salidas laterales en la cinta de techo,
+  colgadas de sus varillas; en el Benchmark, K, con la trampa de los dos ●; un nivel de prueba nuevo,
+  `pruebas/cinta-salida-alta.level`.
 
-## Reglas (H1, H1b, H1c, H2, H2b, H2c, H3, T1, T2)
+## Reglas (H1, H1b, H1c, H2, H2b, H2c, H3, T1, T2, T3)
 
 1. **Cinta** = una tirada recta (una fila o una columna): A, **al menos una** casilla de cinta y B, seguidas y en línea.
    A y B son unidades 1×1 (aspectos `beltIn` y `beltOut`) que **miran al lado contrario a la cinta**. Toda ella es una
@@ -538,7 +565,8 @@ a 2.
     última también termina el nivel, al llegar la caja.
 11. **La cinta que sube** (T1): casillas de suelo (o ninguna), una rampa de **dos** casillas y **al menos una** de techo,
     hasta una B a nivel 2; nunca vuelve a bajar. A, el botón, la cuenta de movimientos y la llegada son los de siempre, y
-    solo la cinta llega a B. Sus salidas laterales van solo en las casillas de suelo, por ahora. La rampa y B
+    solo la cinta llega a B. Sus salidas laterales van en las casillas de suelo o, en alto, en las de techo (T3), nunca en
+    la rampa; la regla 10 es la misma para todas. La rampa, B y las laterales en alto
     son obstáculos completos: nada empieza, pasa ni se deja debajo. Si tapan la carretilla, se vuelven fantasma.
 12. **Debajo del techo** (T2): en el suelo, una caja o una zona. El cuerpo de la carretilla no entra; sus púas y su carga,
     sí, con la horquilla abajo, desde cualquier lado abierto: se coge y se deja como en el suelo, **una sola caja**. Con
@@ -648,8 +676,9 @@ segunda en la misma casilla («la casilla x,z de la cinta ya tiene una salida la
 la casilla que está mal: «la rampa de una cinta ocupa siempre 2 casillas seguidas, y esta tiene 1…», «a esta casilla de
 techo no se llega: antes va una rampa de 2 casillas…», «después de la rampa la cinta sigue por el techo…», «una cinta no
 vuelve a bajar…» y «la rampa no puede dar directa a la salida final…», todos con el orden que vale; sin salida final, «la
-cinta que sale de la entrada «A» se acaba aquí sin salida final…»; una lateral fuera del suelo, «las salidas laterales no
-van en la rampa: por ahora…» o «… en el techo llegan más adelante: por ahora…». De lo que va debajo de un techo (T2), en la
+cinta que sale de la entrada «A» se acaba aquí sin salida final…»; una lateral en la rampa, «una salida
+lateral no va en la rampa: la caja se desvía a una bandeja a nivel, y ahí la cinta está en cuesta…»; y una debajo de un
+techo sin cinta de suelo al lado, «… va debajo de una cinta de techo, así que es de una cinta de suelo…». De lo que va debajo de un techo (T2), en la
 palabra que sobra: «falta qué hay debajo de la cinta de techo después del «+»…», «debajo de una cinta de techo cabe una
 sola caja (una segunda encima toparía con la cinta)…», «debajo de una cinta de techo, de otra cinta solo van sus casillas
 de suelo («cinta techo + cinta») o una salida lateral…» y ««planta» no va debajo de una cinta de techo: cabe una caja…»; y en
@@ -688,8 +717,8 @@ piece is at level 1.5`). El orden de las piezas (T1): `conveyors[i].cells[j] (x,
 belt never comes back down`, `conveyors[i] has a ramp of 1 cells: a ramp («rampa») takes exactly 2`, `conveyors[i].cells[j]
 (x,z) is a techo piece with no ramp before it: a belt climbs there by a ramp of 2 cells`, `conveyors[i].cells[j] (x,z) is a
 suelo piece after a rampa one: past its ramp a belt stays at the ceiling` y `conveyors[i] ends in its ramp: it needs a techo
-piece at least before its end exit`; y `beltExits[k] stands beside the techo piece at x,z: side exits open off floor pieces
-(«suelo») only so far`. El nivel base de sus puntas lo pone validateLevel (la altura de la casilla de al lado: `beltEndLevels`);
+piece at least before its end exit`; y `beltExits[k] stands beside the rampa piece at x,z: side exits open off level pieces
+(«suelo», «techo»), never off a ramp`. El nivel base de sus puntas lo pone validateLevel (la altura de la casilla de al lado: `beltEndLevels`);
 uno distinto en el nivel crudo: `beltExits[j].baseLevel must be 1: a belt's input and end exit stand at their belt's
 height`; en cualquier otra unidad, solo 0: `racks[j].baseLevel must be 0: only a conveyor belt's input and end exit stand
 above the floor`. La línea: `conveyors[i] is not a straight run from its input to its end exit at x,z`; los lados:
@@ -800,8 +829,9 @@ solo pueden venir de un nivel JSON (un `.level` no los escribe).
   arranque, crucero y parada. `core/beltProfile.ts` es una función pura de esa distancia: `surfaceAt` (el punto y su
   pendiente) y `restOnSurface` (cómo descansa una caja: altura e inclinación, decisión BM). `ConveyorState.ride` (`y`,
   `pitch` y la dirección de la cinta) las lleva cada frame; solo existe en las cintas con rampa, y el estado de una de suelo
-  es el de siempre. `box.level` no cambia durante el viaje: es el del hueco que guarda la caja. Hacia una lateral no se
-  sube. `GameState.conveyorCeiling.test.ts` prueba el viaje y su espejo a 60 y 20 fps, y `beltProfile.test.ts`, el perfil.
+  es el de siempre. `box.level` no cambia durante el viaje: es el del hueco que guarda la caja. Hacia una lateral
+  de suelo no se sube; hacia una en alto (T3), la misma ruta lleva la subida y luego el giro, y `ride` sigue viva en él con
+  lo que la caja ha avanzado a lo largo de la cinta (`GameState.conveyorHighExit.test.ts`). `GameState.conveyorCeiling.test.ts` prueba el viaje y su espejo a 60 y 20 fps, y `beltProfile.test.ts`, el perfil.
 - **Debajo del techo** (T2): las casillas de techo sobre suelo (`ceilingCellsOf`) no son estáticos de `CollisionWorld`, sino
   sus `ceilings`: el cuerpo siempre choca con ellas; la carga, el punto de horquilla y las púas vacías, solo con la
   horquilla subida (`setForksRaised`, cada frame, a partir de `forkHeight`). `GameState.forksUnderCeiling` dice si las púas o
@@ -850,7 +880,7 @@ solo pueden venir de un nivel JSON (un `.level` no los escribe).
   toda jugada pasa por `movedStacks`, que la mantiene. Las cotas no miran el orden: siguen admisibles (el orden solo quita
   jugadas) y consistentes. `levels/conveyorExits.test.ts` lo comprueba en **todos** los estados de un nivel pequeño (13 804,
   580 de ellos con dos o tres cajas por deshacer, en todos los órdenes posibles) contra las distancias exactas.
-- **La cinta que sube** (T1) no pide nada nuevo al modelo: una caja dejada en A cae en B, que es un hueco más (`s3:0:2`), y
+- **La cinta que sube** (T1) no pide nada nuevo al modelo: una caja dejada en A cae en B, que es un hueco más (`s3:0:2`), o en una lateral en alto (T3: otro, `s4:0:2`), y
   sus casillas son sólidas. El piloto tampoco cambia: trabaja en A.
 - **Debajo del techo** (T2): una casilla de techo sobre suelo es sólida para el cuerpo (`solid`) y además baja (`low`): la
   caja que va delante sí puede estar en ella, y es un sitio donde dejar y de donde coger, con capacidad 1. `carrySearch` y
@@ -955,10 +985,12 @@ soporte de baldas, así que la caja va nivelada de la horquilla (en el nivel 1) 
   `buildCeilingBand` / `buildHighExitTable` son solo el tablero fino, con su panza a `ceilingUnderside` (1,455). Las rayas
   (`BeltStripes`, una por pieza) son una sola fila medida por la superficie: pasan las juntas sin saltar. Las varillas
   (`buildBeltRods`, `BELT_ROD`), en el negro de la base. La B en alto es la de siempre, a su altura: cubierta, pista plana,
-  rodapié, luz, acierto y pistas P. La caja va donde dice `ConveyorState.ride`, sin amortiguar.
+  rodapié, luz, acierto y pistas P. Una lateral en alto (T3) la dibuja su propia unidad: `buildHighTrayTable` (el mismo
+  tablero fino, del lado de la cinta al borde de fuera), su cubierta, su pista y su rodapié, y `buildTrayRods`, su par de
+  varillas; la banda del techo abre su canto ahí y `buildBeltRods` se salta la varilla de ese lado. La caja va donde dice `ConveyorState.ride`, sin amortiguar.
 - **Fantasmas** (T1, decisión BP): `BeltPiece` (render/storage/conveyor) envuelve cada pieza alta en un `RackBay` de las
   estanterías, con materiales propios. La caja que viaja se atenúa con la pieza sobre la que está. Desde T2 (decisión CA),
-  `holds` son volúmenes con altura (`highVolumes`: la rampa, desde el suelo; el techo y la B en alto, desde su panza): una
+  `holds` son volúmenes con altura (`highVolumes`: la rampa, desde el suelo; el techo, la B y las laterales en alto, desde su panza): una
   caja de debajo ya no cuenta como suya, así que la cinta se vuelve fantasma suave por ella y no al revés. Y `reveals`
   (`lowCues`: las pistas de las salidas a nivel 1), lo que además no debe tapar.
 - Nada de una cinta de suelo se vuelve fantasma (una mesa más baja que la carretilla: decisión W) ni mueve el encuadre. El
@@ -1042,6 +1074,12 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   (4,1); la c2, de D (8,1) a G (1,1), la cruza en (3,1) y pasa por encima de E. Un botón cada una. **4 movimientos**,
   repartos 1, callejones 0. El test lleva una caja por cada cinta a la vez, una por encima de la otra en el cruce, y con una
   caja equivocada al final de cada una comprueba que cada botón devuelve la suya sin mover la otra cinta.
+- **`src/data/levels/pruebas/cinta-salida-alta.level`** (T3, fuera del juego; `integration/conveyorHighExitFixture.test.ts`):
+  8×11, una cinta de A (3,7) a B (3,1) «azul ●», con una casilla de suelo, la rampa y dos de techo; una lateral baja, E
+  (2,6) «■», y otra en alto, G (4,3) «azul», en la primera casilla de techo (la más difícil: CJ); botón en (4,7). **4
+  movimientos** en orden, repartos 1, callejones 0. La trampa: el azul ● encaja en G; si va antes que el azul ▲, los dos
+  acaban cambiados y el botón los baja del último al primero (8 movimientos). `render/storage/conveyorHighExit.test.ts`
+  mira el dibujo.
 - **Benchmark** (`especiales/benchmark.level`, docs/RACKS.md), la cinta del suelo («c1»): va de **A (8,5)** a **B (8,3)** por una casilla
   (8,4), a tres casillas del muro norte (decisión CE; hasta T2, pegada a él, tres filas más arriba); B pide **coral ✚** (exacto), y el coral ✚ (8,8) es su
   caja. Desde H3, una **salida lateral E (9,4), «coral»**, en lugar de la zona coral de (9,2), para el coral ◆: el coral ✚
@@ -1058,11 +1096,19 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
   la rampa (12,4)–(11,4) y cuatro casillas de techo, (10,4)–(7,4), en ciruela, con su botón «O» en (13,5), al sur de D; D se
   carga desde el este, desde (14,4). Cruza la c1 en **(8,4)** y pasa por encima de su salida E, (9,4). G pide **menta ●**
   (exacto), y el menta ● empieza en el suelo **bajo el techo**, en (10,4): se saca desde (10,5) o (10,3), con la horquilla baja. También
-  encaja en «menta» y en «●»: ahí zumba. El nivel necesita la cinta: G no se alcanza de otro modo. La otra casilla de suelo
+  encaja en «menta»: ahí zumba. Desde T3, una **salida lateral en alto K (9,3), «●»**, al norte de (9,4), en lugar del «●» de
+  R, para el coral ● (13,1): el menta ● también encaja allí (trampa: si va primero, se desvía a K, zumba y «O» lo baja).
+  El nivel necesita la cinta: G y K no se alcanzan de otro modo. La otra casilla de suelo
   bajo el techo, (7,4), queda entre G, la c1 y la almohadilla «o» y se trabaja desde el norte, (7,3) (hasta CE estaba cerrada: regla 12). (En T1 iba de (11,4) a
   (11,0), de sur a norte, con una sola casilla de techo.)
-  `benchmarkPlayable.test.ts`: con el amarillo ● mandado a G primero, «O» lo baja por la rampa sin que la primera cinta se
-  mueva, y el piloto termina en 17 movimientos, a 60 y 20 fps.
+  `benchmarkPlayable.test.ts`: con el azul ✚ mandado a G primero, «O» lo baja por la rampa sin que la primera cinta se
+  mueva, y el piloto termina en 17 movimientos; con el menta ● antes que el coral ●, en 18; y con los dos cambiados, el
+  botón baja primero el coral ● (de G) y luego el menta ● (de K). A 60 y 20 fps.
+- **Medido** (2026-12-28, T3; 17×10): movimientos **16** (exacto), obligadas 14, extra 2, bloqueos 5, trampas 15, ambiguas
+  13, repartos 1, callejones 0 (60), estrechas 0; cambian **libre 86 → 85 %** (la casilla de K) y los huecos con pista **6 →
+  5** (el «●» de R). `dificultad:` no cambia. El informe tarda lo mismo (13,0 → 13,1 s de media, los dos niveles alternados
+  en la misma máquina). El piloto: **18719** frames a 60 fps y **6729** a 20, **1509 / 493** marcha atrás, 16 pulsaciones de
+  F / V (dos más en la entrada D) y 0 de los botones.
 - **Medido** (2026-12-28, con el margen, decisión CE; 17×10): movimientos **16** (exacto), extra 2, bloqueos 5, trampas 15,
   ambiguas 13, repartos 1, callejones 0 (60); cambian **estrechas 7 → 0** y **libre 83 → 86 %** (`dificultad:` solo en
   `libre<=88`). El amarillo ■ y el menta ▲ se aparcan en (16,9). El piloto: **17782** frames a 60 fps y **6433** a 20, y la
@@ -1114,11 +1160,11 @@ Su fila dice `sound: 'belt'` (`audio.test.ts`):
 | Qué | Dónde | Valor | Efecto |
 |---|---|---|---|
 | Altura de la cinta de suelo | `core/conveyors.ts` `FLOOR_BELT_LEVEL` | 1 | el nivel de su mesa (y de sus puntas: su nivel base) |
-| Altura del techo | `core/beltProfile.ts` `CEILING_BELT_LEVEL` | 2 | el nivel de la tirada de techo y de la B en alto |
+| Altura del techo | `core/beltProfile.ts` `CEILING_BELT_LEVEL` | 2 | el nivel de la tirada de techo y de sus salidas en alto |
 | Debajo del techo | `core/conveyors.ts` `UNDER_CEILING_STACK` | 1 | cuántas cajas caben en el suelo bajo la cinta de techo (con las medidas de hoy, no más de una: lo dice `conveyorCeiling.test.ts`) |
 | Fantasma suave | `views/RackView.ts` `SOFT_GHOST_OPACITY` | 0,6 | cuánto se ve a través del techo lo que tapa (el mismo de las estanterías) |
 | Rampa | `core/beltProfile.ts` `RAMP_CELLS`, `RAMP_RADIUS` | 2 casillas; radio 1 | cuánto ocupa y cómo de redondas son sus dos puntas (más radio, más suave la entrada y más empinado el centro) |
-| Varillas | `builders/conveyor.ts` `BELT_ROD`, `beltRodsAt` | radio 0,013, a 0,484 del eje, hasta 2,2 (el muro), arandela 0,045 × 0,018; un par por casilla | de qué cuelga la cinta de techo |
+| Varillas | `builders/conveyor.ts` `BELT_ROD`, `beltRodsAt` | radio 0,013, a 0,484 del eje, hasta 2,2 (el muro), arandela 0,045 × 0,018; un par por casilla (ninguna donde se abre una lateral) y uno por lateral en alto | de qué cuelga la cinta de techo |
 | Asentarse en A | `logic/conveyor.ts` `CONVEYOR.settleSec` | 0,5 s | lo que espera la caja antes de arrancar (su planeo aterriza antes) |
 | Velocidad | `CONVEYOR.speed` | 0,9 casillas/s | crucero de la cinta y de la caja |
 | Arranque / parada | `CONVEYOR.rampSec` | 0,6 s | subida y bajada senoidales; un viaje dura largo / speed + rampSec |

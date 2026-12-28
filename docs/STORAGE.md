@@ -552,6 +552,17 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   `solver`, 16 movimientos exactos, con el amarillo ■ y el menta ▲ aparcados en (16,9); `autopilot60` / `autopilot20`,
   **17782 / 6433** frames, **1291 / 422** marcha atrás (antes 3286 / 1077) y **14** pulsaciones de F / V (dos menos en
   `rack`, por el «●» abajo).
+- **Regenerada con la salida lateral en alto** (T3 de docs/CONVEYOR.md, 2026-12-28: el «●» de `r1` pasa a una salida
+  lateral de la segunda cinta). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte
+  igual) y salen del mapa:
+  - `storage`: la unidad **`s4`** (`beltOut`, (9,3), «●», nivel base **2**) y su hueco **`s4:0:2`**; la línea de `c2`, con
+    «salida s4 (9,3) en 9,4»; `r1:1:0`, «libre». `targets`: `slots` **6 → 5** y `beltExits` **3 → 4**; el coral ● va a
+    `s4:0:2`; repartos 1. `start`, los mismos dos huecos.
+  - `metrics`: huecos con pista **6 → 5**, libre **86 → 85 %** y `sides` **1 → 2**. `solver`: el mismo plan de 16, salvo que
+    el coral ● va a `s4:0:2` y no a `r1:1:0`, y antes que el menta ●.
+  - `autopilot60` / `autopilot20`: **18719 / 6729** frames (antes 17782 / 6433), **1509 / 493** marcha atrás (antes 1291 /
+    422) y **16** pulsaciones de F / V (dos más en `beltIn`); en el registro, «b1 13,1@0 → e2:0:1» y «b1 e2:0:1 → s4:0:2 ok
+    9/14 (cinta)». `buttonPresses: 0`, igual.
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
   una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 16 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización

@@ -425,7 +425,8 @@ describe('render: a high belt that hides the forklift turns into a ghost', () =>
   it('the Benchmark starts with its ceiling run softly see-through, over the first belt and the box under it', () => {
     const { snap, view } = viewOf(BENCHMARK);
     step(view, snap, 1.5);
-    expect(tagged(view, 'beltPiece')).toHaveLength(3);
+    // Its ramp, its run, G and its side exit K (T3).
+    expect(tagged(view, 'beltPiece').map((m) => m.userData.beltPiece)).toEqual(['rampa', 'techo', 'final', 'salida']);
     expect(soft(opacityOf(view, 'techo'))).toBe(true);
     for (const mesh of tagged(view, 'beltPiece')) expect(mesh.material.opacity).toBeGreaterThan(0.5);
     view.dispose();

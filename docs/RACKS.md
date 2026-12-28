@@ -197,16 +197,16 @@ Su fila dice `sound: 'metal'`:
   entra en `LEVELS` ni en ProgressStore (tiempos y desbloqueos van por los ids de `LEVELS`). Contenido y cadena de
   deducción: sus líneas `nota:`; lo comprueban `benchmark.test.ts` y `benchmarkPlayable.test.ts` (piloto automático a
   60 y 20 fps con F / V y marcha atrás). Reúne las estanterías, un camión (docs/DOCKS.md «Nivel Benchmark») y dos
-  cintas transportadoras (docs/CONVEYOR.md): 14 cajas, 14 objetivos (2 zonas + 6 huecos con pista + 3 niveles de camión con
-  pista + las dos salidas de la cinta del suelo y la salida en alto de la que sube), un solo reparto.
+  cintas transportadoras (docs/CONVEYOR.md): 14 cajas, 14 objetivos (2 zonas + 5 huecos con pista + 3 niveles de camión con
+  pista + las dos salidas de la cinta del suelo y las dos salidas en alto de la que sube), un solo reparto.
 - Sus estanterías: **R** (frente sur, contra el muro norte, mira a la cámara) y **S** (frente norte, en medio, le da la
   espalda: sus pistas se leen por detrás o girando con Q / E, y se carga rodeándola), de 2 columnas de 3 huecos. Las
   estanterías de madera que había al lado para comparar se quitaron (2026-12-28, a petición del usuario). La trampa (el menta ◆ en el hueco «menta», que es del
   «◆» de encima), el hueco equivocado (el menta ▲ en el «◆»: se cambian aparcando uno en el hueco libre de arriba) y un
   coral ◆ aparcado arriba en S.
-- Medido (`npm run levels -- benchmark`, 2026-12-28, con las cintas a tres casillas de las paredes): movimientos 16 (exacto),
-  extra 2, bloqueos 5, trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 0, libre 86 %, ambiguas 13,
-  callejones 0 en 60 estados (antes del margen, a 16×9: estrechas 7, libre 83 %; antes de girar la segunda, a 12×9 y sin obstáculos: estrechas 3, libre 78 %; con ellos, 8 y 70 %);
+- Medido (`npm run levels -- benchmark`, 2026-12-28, con el «●» de R en la salida lateral en alto K): movimientos 16 (exacto),
+  extra 2, bloqueos 5, trampas 15, repartos 1, huecos 12 (5 con pista, 7 libres), camión 4, cinta 2, estrechas 0, libre 85 %, ambiguas 13,
+  callejones 0 en 60 estados (antes de K, con ese «●» en R: 6 con pista, libre 86 %; antes del margen, a 16×9: estrechas 7, libre 83 %; antes de girar la segunda, a 12×9 y sin obstáculos: estrechas 3, libre 78 %; con ellos, 8 y 70 %);
   sus 9 objetivos `dificultad:` se cumplen. Mínimo del contador de movimientos: 16 (`levelMinimums.json`).
 - Antes de ella (2026-12-28, con la cinta del suelo, su botón y su salida lateral): movimientos 15 (exacto), extra 2,
   bloqueos 5, trampas 13, repartos 1, huecos 12 (6 con pista, 6 libres), camión 4 (3 con pista, 1 libre), cinta 1 (1

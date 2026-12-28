@@ -46,11 +46,11 @@ describe('the move counter with the real controls', () => {
     expect(out.solved).toBe(true);
     expect(out.snapshot.moves).toBe(out.moves);
     expect(out.moves).toBe(levelMinimum(BENCHMARK_ID)!.moves);
-    // Yellow into the «●» slot first (fits the cue, not its destiny): taken out again later, so more than the minimum.
+    // Lavender ✚ into the «lavanda» slot first (fits the cue, not its destiny): taken out again later, so more than the minimum.
     const snap = new GameState(benchmark).getSnapshot();
-    const yellow = snap.boxes.find((b) => b.color === 'yellow')!;
-    const circle = snap.storageSlots.find((s) => s.skin === 'rack' && s.accepts?.symbol === 'circle' && s.accepts.color === undefined)!;
-    const detour = autopilot(benchmark, 1 / 60, [{ from: grid.index(yellow.cell!.x, yellow.cell!.z), drop: at(circle.id) }]);
+    const cross = snap.boxes.find((b) => b.color === 'lavender' && b.symbol === 'cross')!;
+    const lavender = snap.storageSlots.find((s) => s.skin === 'rack' && s.accepts?.color === 'lavender' && s.accepts.symbol === undefined)!;
+    const detour = autopilot(benchmark, 1 / 60, [{ from: grid.index(cross.cell!.x, cross.cell!.z), drop: at(lavender.id) }]);
     expect(detour.solved).toBe(true);
     expect(detour.snapshot.moves).toBe(detour.moves);
     expect(detour.snapshot.moves).toBeGreaterThan(levelMinimum(BENCHMARK_ID)!.moves);

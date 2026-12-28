@@ -16,7 +16,9 @@
  * the Benchmark (2026-12-28: its wooden shelves and the loose plant gone, the same plan parking the yellow ■ on the second
  * belt's input instead of the corner) and T2 (that second belt turned to cross over the first, in a map of 16 columns; its
  * mint ● box starts under it, and the «●» cue of the north rack moved to its top slot) and the user's margin
- * (2026-12-28: both belts three cells clear of every wall, in a map of 17 × 10, that cue back in its bottom slot).
+ * (2026-12-28: both belts three cells clear of every wall, in a map of 17 × 10, that cue back in its bottom slot)
+ * and T3 (that cue is now the second belt's high side exit's: the coral ● rides up there, before the mint ●, instead of
+ * going into the rack; the rest of the plan, the same).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -57,16 +59,17 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     const benchmark = FROZEN.levels.benchmark;
     expect(benchmark.solver).toMatchObject({ lower: 16, upper: 16, exact: true, unsolvable: false });
     expect(benchmark.solver.plan).toHaveLength(16);
-    expect(benchmark.targets.counts).toEqual({ zones: 2, slots: 6, truckLevels: 3, beltExits: 3, assignments: 1 });
+    expect(benchmark.targets.counts).toEqual({ zones: 2, slots: 5, truckLevels: 3, beltExits: 4, assignments: 1 });
     // Its truck's second column: «amarillo ✚» and a «libre» level on top (phase 6, docs/STORAGE.md rule 7).
     expect(benchmark.storage.slots.filter((s) => s.startsWith('t1:1:'))).toEqual(['t1:1:0 cell 2,-1 front 2,0 south · yellow/cross', 't1:1:1 cell 2,-1 front 2,0 south · libre']);
     // Its floor belt (docs/CONVEYOR.md): one floor cell, a table at level 1 (H1b), from its «libre» input e1 to its
     // end exit s1, both standing on it (their one slot at level 1), and its button beside the input (H2; H2b: a pad on
     // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3). And its
-    // climbing one (T1), over the first (T2): the ramp, four ceiling cells and its end exit s3 at level 2.
+    // climbing one (T1), over the first (T2): the ramp, four ceiling cells and its exits s3, the end one,
+    // and s4, beside its second ceiling cell (T3), at level 2.
     expect(benchmark.storage.conveyors).toEqual([
       'c1 e1 (8,5) → 8,4 → s1 (8,3) · suelo@1 · salida s2 (9,4) en 8,4 · botón 7,5',
-      'c2 e2 (13,4) → 12,4 11,4 10,4 9,4 8,4 7,4 → s3 (6,4) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · botón 13,5',
+      'c2 e2 (13,4) → 12,4 11,4 10,4 9,4 8,4 7,4 → s3 (6,4) · rampa@1 rampa@1.5 techo@2 techo@2 techo@2 techo@2 · salida s4 (9,3) en 9,4 · botón 13,5',
     ]);
     expect(benchmark.storage.units.filter((u) => u.baseLevel !== undefined).map((u) => [u.id, u.baseLevel])).toEqual([
       ['e1', 1],
@@ -74,19 +77,22 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
       ['s1', 1],
       ['s2', 1],
       ['s3', 2],
+      ['s4', 2],
     ]);
     for (const run of [benchmark.autopilot60, benchmark.autopilot20]) {
       // The ride counts no move: the counter is the box moves driven; at a belt's input F once up to its slot and, once
-      // backed out of it, V once down (H1c), for each of their three boxes.
+      // backed out of it, V once down (H1c), for each of their four boxes.
       expect(run).toMatchObject({ solved: true, moves: 16, counter: 16 });
       expect(run.forkStepsAt.truck).toBeGreaterThan(0);
-      expect(run.forkStepsAt.beltIn).toBe(6);
+      expect(run.forkStepsAt.beltIn).toBe(8);
       expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual([
         'b13 e1:0:1 → s2:0:1 ok 7/14 (cinta)',
         'b9 e1:0:1 → s1:0:1 ok 8/14 (cinta)',
-        'b10 e2:0:1 → s3:0:2 ok 9/14 (cinta)',
+        'b1 e2:0:1 → s4:0:2 ok 9/14 (cinta)',
+        'b10 e2:0:1 → s3:0:2 ok 10/14 (cinta)',
       ]);
-      // Its shortest plan never needs the buttons (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
+      // Its shortest plan never needs the buttons (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B;
+      // the coral ● first, to the high one (T3), and the mint ● on to G.
       expect(run.buttonPresses).toBe(0);
       expect(run.log.some((line) => line.endsWith('(botón)'))).toBe(false);
     }
