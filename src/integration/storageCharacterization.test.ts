@@ -11,7 +11,8 @@
  * routes round it; the presses counted, none in the Benchmark's plan), H2b (the button a pad on the floor, moved to
  * (7,3): floor again for the metrics, a cell the autopilot never picks or drops from) and H2c (the pad back at (7,2),
  * right beside the input: off the autopilot's work cells, so its routes are H1c's again) and H3 (its coral floor zone
- * became the belt's side exit: one zone less, one exit more, the coral ◆ sent down the belt).
+ * became the belt's side exit: one zone less, one exit more, the coral ◆ sent down the belt) and T1 (a second belt in the
+ * Benchmark, with a ramp and a high exit, its mint ● box and target, one column more: one move more).
  */
 import { describe, expect, it } from 'vitest';
 import stored from './storageCharacterization.json';
@@ -48,30 +49,40 @@ describe.skipIf(WRITE)('storage characterization (src/integration/storageCharact
     });
   }
 
-  it('the Benchmark: 15 moves (exact), one complete assignment, 13 targets; the autopilot finishes it at 60 and 20 fps, F / V at the truck too, its belt delivering', () => {
+  it('the Benchmark: 16 moves (exact), one complete assignment, 14 targets; the autopilot finishes it at 60 and 20 fps, F / V at the truck too, its belts delivering', () => {
     const benchmark = FROZEN.levels.benchmark;
-    expect(benchmark.solver).toMatchObject({ lower: 15, upper: 15, exact: true, unsolvable: false });
-    expect(benchmark.solver.plan).toHaveLength(15);
-    expect(benchmark.targets.counts).toEqual({ zones: 2, slots: 6, truckLevels: 3, beltExits: 2, assignments: 1 });
+    expect(benchmark.solver).toMatchObject({ lower: 16, upper: 16, exact: true, unsolvable: false });
+    expect(benchmark.solver.plan).toHaveLength(16);
+    expect(benchmark.targets.counts).toEqual({ zones: 2, slots: 6, truckLevels: 3, beltExits: 3, assignments: 1 });
     // Its truck's second column: «amarillo ✚» and a «libre» level on top (phase 6, docs/STORAGE.md rule 7).
     expect(benchmark.storage.slots.filter((s) => s.startsWith('t1:1:'))).toEqual(['t1:1:0 cell 2,-1 front 2,0 south · yellow/cross', 't1:1:1 cell 2,-1 front 2,0 south · libre']);
-    // Its conveyor belt (docs/CONVEYOR.md): one floor cell, a table at level 1 (H1b), from its «libre» input e1 to its
+    // Its floor belt (docs/CONVEYOR.md): one floor cell, a table at level 1 (H1b), from its «libre» input e1 to its
     // end exit s1, both standing on it (their one slot at level 1), and its button beside the input (H2; H2b: a pad on
-    // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3).
-    expect(benchmark.storage.conveyors).toEqual(['c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · salida s2 (9,1) en 8,1 · botón 7,2']);
+    // the floor; H2c: right beside the input, west of it); its side exit s2 beside that cell (H3). And its
+    // climbing one (T1): the ramp, a ceiling cell and its end exit s3 at level 2.
+    expect(benchmark.storage.conveyors).toEqual([
+      'c1 e1 (8,2) → 8,1 → s1 (8,0) · suelo@1 · salida s2 (9,1) en 8,1 · botón 7,2',
+      'c2 e2 (11,4) → 11,3 11,2 11,1 → s3 (11,0) · rampa@1 rampa@1.5 techo@2 · botón 10,4',
+    ]);
     expect(benchmark.storage.units.filter((u) => u.baseLevel !== undefined).map((u) => [u.id, u.baseLevel])).toEqual([
       ['e1', 1],
+      ['e2', 1],
       ['s1', 1],
       ['s2', 1],
+      ['s3', 2],
     ]);
     for (const run of [benchmark.autopilot60, benchmark.autopilot20]) {
-      // The ride counts no move: the counter is the box moves driven; at the belt's input F once up to its slot and, once
-      // backed out of it, V once down (H1c), for each of its two boxes.
-      expect(run).toMatchObject({ solved: true, moves: 15, counter: 15 });
+      // The ride counts no move: the counter is the box moves driven; at a belt's input F once up to its slot and, once
+      // backed out of it, V once down (H1c), for each of their three boxes.
+      expect(run).toMatchObject({ solved: true, moves: 16, counter: 16 });
       expect(run.forkStepsAt.truck).toBeGreaterThan(0);
-      expect(run.forkStepsAt.beltIn).toBe(4);
-      expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual(['b12 e1:0:1 → s2:0:1 ok 7/13 (cinta)', 'b9 e1:0:1 → s1:0:1 ok 8/13 (cinta)']);
-      // Its shortest plan never needs the button (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
+      expect(run.forkStepsAt.beltIn).toBe(6);
+      expect(run.log.filter((line) => line.endsWith('(cinta)'))).toEqual([
+        'b10 e2:0:1 → s3:0:2 ok 6/14 (cinta)',
+        'b13 e1:0:1 → s2:0:1 ok 8/14 (cinta)',
+        'b9 e1:0:1 → s1:0:1 ok 9/14 (cinta)',
+      ]);
+      // Its shortest plan never needs the buttons (H2): the coral ◆ goes first, to the side exit, and the coral ✚ on to B.
       expect(run.buttonPresses).toBe(0);
       expect(run.log.some((line) => line.endsWith('(botón)'))).toBe(false);
     }

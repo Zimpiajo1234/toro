@@ -170,8 +170,8 @@ export class RackBay {
     geometry: BufferGeometry,
     material: MeshStandardMaterial,
     private readonly depthOnly: Material,
-    /** userData tag of its frame mesh: a rack bay, or the sign over a dock door (views/TruckView). */
-    kind: 'rack' | 'sign' = 'rack',
+    /** userData tag of its frame mesh: a rack bay, the sign over a dock door (views/TruckView) or a high belt piece. */
+    kind: 'rack' | 'sign' | 'beltPiece' = 'rack',
   ) {
     this.frame = this.addPart(geometry, material);
     this.frame.userData[kind] = true;
@@ -185,11 +185,16 @@ export class RackBay {
     return this.actor;
   }
 
-  addPart(geometry: BufferGeometry, material: MeshStandardMaterial): Mesh {
+  addPart(geometry: BufferGeometry, material: MeshStandardMaterial, cast = true): Mesh {
+    return this.adoptPart(new Mesh(geometry, material), cast);
+  }
+
+  /** A mesh made elsewhere (a belt's stripes, which move) as a part of the bay: its material fades with it. */
+  adoptPart(mesh: Mesh<BufferGeometry, MeshStandardMaterial>, cast: boolean): Mesh {
+    const { geometry, material } = mesh;
     material.transparent = true;
     material.depthFunc = LessEqualDepth;
-    const mesh = new Mesh(geometry, material);
-    mesh.castShadow = true;
+    mesh.castShadow = cast;
     mesh.receiveShadow = true;
     const depthPass = new Mesh(geometry, this.depthOnly);
     depthPass.visible = false;

@@ -227,6 +227,17 @@ export function baseLevelOf(unit: Pick<LevelStorage, 'baseLevel'>): number {
 export const BASE_GUARD = { inset: 0.06 } as const;
 
 /**
+ * Height (u) of the floor of a storage slot at `level`: `base` + level · `pitch` (docs/RACKS.md; fractional levels
+ * interpolate). The render's racks are built on it (render/dims RACK), and so is the surface of a conveyor belt
+ * (core/beltProfile), whose ride the logic measures along it.
+ */
+export const SLOT_FLOOR = { base: 0.04, pitch: 0.74 } as const;
+
+export function slotFloorY(level: number): number {
+  return SLOT_FLOOR.base + level * SLOT_FLOOR.pitch;
+}
+
+/**
  * The side a unit is loaded from: its front's facing (a belt's end exit: the side its belt comes in from); through a
  * door, TRUCK_FACING[wall] (into the room).
  */

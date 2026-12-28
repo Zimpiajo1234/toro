@@ -1,10 +1,14 @@
-import { Box3, Group, Mesh, MeshStandardMaterial, type BufferGeometry, type Material } from 'three';
+import { Box3, Group, Mesh, MeshStandardMaterial, Vector3, type BufferGeometry, type Material } from 'three';
 import { conveyorOfUnit, conveyorsOf, isSideExit } from '../../core/conveyors';
-import { baseLevelOf } from '../../core/storage';
-import { cellToWorld, isFrontUnit, type GameSnapshot, type LevelStorage, type StorageSlotState } from '../../core/types';
+import { CEILING_BELT_LEVEL, rampExtra, type BeltProfile } from '../../core/beltProfile';
+import { baseLevelOf, slotIdOf, storageOf } from '../../core/storage';
+import type { Theme } from '../../themes/types';
+import { cellToWorld, isFrontUnit, type ConveyorState, type GameSnapshot, type LevelStorage, type StorageSlotState } from '../../core/types';
 import {
+  BELT,
   BELT_BURST,
   beltPlacement,
+  beltRodsAt,
   beltTopY,
   buildBeltBand,
   buildBeltButtonHaloGeometry,
@@ -17,16 +21,23 @@ import {
   buildBeltIcon,
   buildBeltMarkerGeometry,
   buildBeltPad,
+  buildBeltRods,
   buildBeltSkirting,
   buildBeltTable,
+  buildCeilingBand,
+  buildCeilingTable,
+  buildHighExitTable,
+  buildRampBand,
+  buildRampTable,
+  type BeltPlacement,
 } from '../builders/conveyor';
 import { addLoadingLines, outwardYaw } from '../builders/rack';
 import type { FitBox } from '../CameraRig';
 import { createOverlayMaterial } from '../materials';
 import { BeltButton, BeltStripes, buttonLightTone } from '../views/ConveyorView';
-import { SlotLight, type SlotTone } from '../views/RackView';
+import { RackBay, SlotLight, type SlotTone } from '../views/RackView';
 import { cueLookOf, levelLightOf, yawTowardCamera } from './common';
-import type { BurstPlace, MarkerPlace, StorageBuildContext, StorageSkinRender, StorageUnitView } from './types';
+import type { BurstPlace, MarkerPlace, Occluder, StorageBuildContext, StorageSkinRender, StorageUnitView } from './types';
 
 /*
  * The conveyor belt (docs/CONVEYOR.md): one adapter for its two skins over builders/conveyor and views/ConveyorView,
@@ -46,8 +57,13 @@ import type { BurstPlace, MarkerPlace, StorageBuildContext, StorageSkinRender, S
  * destined box; it pulses while a box that fits its cue is carried, with the target hints) — at once as the box slides
  * in, no drop glide to wait for (`landDelay` 0). A side exit (H3) is the same skin and the same unit: a tray of the
  * table beside a belt cell (the input draws it with the rest of the table, and opens the belt's rail there), its deck
- * and skirting reaching the belt; lights, burst and hints like the end exit's. Nothing of a belt ever ghosts (a table lower than the forklift) or
- * keeps the camera from it; the forklift never works at the end exit (no marker).
+ * and skirting reaching the belt; lights, burst and hints like the end exit's. A floor belt never ghosts (a table lower
+ * than the forklift) nor keeps the camera from it; the forklift never works at the end exit (no marker).
+ *
+ * A belt with a ramp (T1) stands taller than the forklift from there on, so its ramp, its ceiling run (both the input's)
+ * and its high end exit (the exit's own) are pieces that ghost while they hide it (BeltPiece, over a rack's bay), each
+ * with the box that rides or rests on it; what is painted on the exit's deck never fades. The rods the ceiling hangs from
+ * fade with their piece, but neither hide anything nor move the frame.
  */
 
 /** The belt's identity colour (Theme.conveyor.identity, by its place among the level's belts). */
@@ -63,11 +79,81 @@ function rubberMaterial(ctx: StorageBuildContext): MeshStandardMaterial {
   return material;
 }
 
-/** Shared by both skins' units: nothing ghosts, nothing moves the frame. */
+/** Half a box along the belt, a little short: the box is over a piece while more than its edge is. */
+const HALF_BOX = 0.3;
+
+/** The volume over a belt's high pieces, on the map, from its ramp's foot to its high exit's far end. */
+function highFootprint(placement: BeltPlacement, profile: BeltProfile): Box3 {
+  const sin = Math.sin(placement.ry ?? 0);
+  const cos = Math.cos(placement.ry ?? 0);
+  const box = new Box3();
+  for (const x of [-BELT.halfW, BELT.halfW])
+    for (const z of [profile.foot, placement.cells + 1.5 - BELT.endGap])
+      box.expandByPoint(new Vector3((placement.x ?? 0) + cos * x + sin * z, x < 0 ? 0 : profile.high, (placement.z ?? 0) - sin * x + cos * z));
+  return box;
+}
+
+/** The materials of one level's belts (a high piece fades on its own: it takes clones of them). */
+interface BeltMaterials {
+  readonly painted: MeshStandardMaterial;
+  readonly rubber: MeshStandardMaterial;
+  readonly stripe: MeshStandardMaterial;
+}
+
+/**
+ * A high piece of a belt (T1): its ramp, its ceiling run or its high end exit. It ghosts by the racks' rule, look and pace
+ * (views/RackView RackBay). What it hides behind is its own volume, and the box's too while one rides over it or rests on
+ * it: so high a box hides the forklift where the bare belt does not. The boxes on the high pieces never make it ghost
+ * (`holds`, over the map only: with something under the ceiling, T2, it will have to look at heights too).
+ */
+class BeltPiece {
+  readonly bay: RackBay;
+  private readonly top: number;
+
+  constructor(
+    private readonly ctx: StorageBuildContext,
+    group: Group,
+    holds: Box3,
+    name: 'rampa' | 'techo' | 'final',
+    table: BufferGeometry,
+    material: MeshStandardMaterial,
+  ) {
+    this.bay = new RackBay(group, holds, 0, ctx.bag.track(table), ctx.bag.track(material.clone()), ctx.depthOnly, 'beltPiece');
+    this.bay.frame.userData.beltPiece = name;
+    this.top = this.bay.bounds.max.y;
+  }
+
+  /** Another part of it, in a material of its own. */
+  add(geometry: BufferGeometry, material: MeshStandardMaterial, cast: boolean): Mesh {
+    return this.bay.addPart(this.ctx.bag.track(geometry), this.ctx.bag.track(material.clone()), cast);
+  }
+
+  /** `mesh` (one that keeps moving its own geometry: the stripes) as a part of it, in the material it comes with. */
+  adopt(mesh: Mesh<BufferGeometry, MeshStandardMaterial>): void {
+    this.ctx.bag.track(mesh.geometry);
+    this.bay.adoptPart(mesh, false);
+  }
+
+  /** `loaded`: a box rides over it or rests on it (this frame's ghosts take it in). */
+  load(loaded: boolean, boxTop: number): void {
+    this.bay.bounds.max.y = loaded ? boxTop : this.top;
+  }
+}
+
+/**
+ * How far along the surface of belt `placement` (from its input's centre) the box riding to or from its end exit is;
+ * NaN with none, or with one bound for a side exit (it never leaves the floor run). `end`: its end exit's slot id.
+ */
+function riderAt(state: ConveyorState | undefined, end: string, placement: BeltPlacement): number {
+  if (!state?.ride || state.boxId === null || state.exitSlotId !== end) return Number.NaN;
+  return state.progress * (placement.cells + 1 + rampExtra(placement.profile!));
+}
+
+/** Shared by both skins' units: nothing moves the frame; what ghosts, only on a belt with a ramp. */
 abstract class BeltUnit implements StorageUnitView {
   readonly group = new Group();
   readonly bounds = new Box3();
-  readonly occluders = [];
+  readonly occluders: Occluder[] = [];
   readonly beyondWall = null;
   fitBox: FitBox = { min: this.bounds.min, max: this.bounds.max };
 
@@ -76,11 +162,23 @@ abstract class BeltUnit implements StorageUnitView {
     private readonly boxHeight: number,
   ) {}
 
-  /** The unit's bounds and static frame, once it holds all its meshes. */
-  protected seal(): void {
+  /**
+   * The unit's bounds and static frame, once it holds all its meshes: with high pieces, up to the top of a box riding
+   * there (`top`), so the frame keeps it in.
+   */
+  protected seal(top = -Infinity): void {
     this.group.updateMatrixWorld(true);
     this.bounds.setFromObject(this.group);
+    this.bounds.max.y = Math.max(this.bounds.max.y, top);
     this.fitBox = { min: this.bounds.min.clone(), max: this.bounds.max.clone() };
+  }
+
+  /** Pairs of rods of high piece `piece`, added once the frame is taken: they cast shadows and fade, no more. */
+  protected hang(piece: BeltPiece, placement: BeltPlacement, zs: readonly number[], painted: MeshStandardMaterial, theme: Theme): void {
+    if (zs.length === 0) return;
+    const rods = piece.add(buildBeltRods(placement, zs, theme), painted, true);
+    rods.userData.beltRods = zs.length;
+    this.bounds.expandByObject(rods);
   }
 
   protected add(geometry: BufferGeometry, material: Material, cast: boolean): Mesh {
@@ -110,7 +208,7 @@ abstract class BeltUnit implements StorageUnitView {
     return null;
   }
 
-  hidesActorAt(): boolean {
+  hidesActorAt(_slotId: string): boolean {
     return false;
   }
 }
@@ -120,7 +218,16 @@ abstract class BeltUnit implements StorageUnitView {
  * drop icon and its side guards, and the belt's button if it has one (H2b: a pad on its own floor cell).
  */
 class BeltInputUnit extends BeltUnit {
-  private readonly stripes: BeltStripes | null;
+  private readonly stripes: BeltStripes[] = [];
+  /** Its high pieces (T1), from the input on, with where each ends along the surface. */
+  private readonly high: { piece: BeltPiece; from: number; to: number }[] = [];
+  private readonly placement: BeltPlacement | null;
+  /** The id of its belt's end exit's slot, at the ceiling (T1: riderAt). */
+  private readonly end: string;
+  /** World y of the top of a box on the ceiling run. */
+  private readonly highTop: number;
+  /** The high piece the box riding now is over (its slot is the input's all the way), or null. */
+  private under: BeltPiece | null = null;
   private readonly button: BeltButton | null = null;
   /** Its belt's id (the hint names its button while the forklift stands on it), or '' without a belt. */
   private readonly beltId: string;
@@ -130,27 +237,36 @@ class BeltInputUnit extends BeltUnit {
     unit: LevelStorage,
     /** Its belt's index in level.conveyors (and snapshot.conveyors), -1 when it has none (validateLevel refuses that). */
     private readonly belt: number,
-    painted: Material,
-    rubber: MeshStandardMaterial,
-    stripe: MeshStandardMaterial,
+    materials: BeltMaterials,
   ) {
     super(unit.id, ctx.boxHeight);
+    const { painted, rubber, stripe } = materials;
     this.group.userData.beltInId = unit.id;
     const { level, theme } = ctx;
-    // The whole table at the input's level, its belt's height there (a floor belt is level: one height end to end).
+    // The table at the input's level, its belt's height there (a floor belt: one height end to end; else up to its ramp).
     const top = beltTopY(baseLevelOf(unit));
     const conveyor = conveyorsOf(level)[belt];
     this.beltId = conveyor?.id ?? '';
     const placement = conveyor && unit.access.kind === 'front' ? beltPlacement(conveyor, unit, unit.access.facing, level) : null;
+    this.placement = placement;
+    this.end = slotIdOf(conveyor?.output ?? '', 0, CEILING_BELT_LEVEL);
+    this.highTop = placement?.profile ? placement.profile.high + ctx.boxHeight : -Infinity;
     if (conveyor && placement) {
       const table = this.add(ctx.bag.track(buildBeltTable(placement, top, theme)), painted, true);
       table.userData.beltTable = conveyor.id;
-      const band = this.add(ctx.bag.track(buildBeltBand(placement, top, theme)), rubber, false);
-      band.userData.beltBand = conveyor.id;
-      this.stripes = new BeltStripes(stripe, placement, top);
-      ctx.bag.track(this.stripes.mesh.geometry);
-      this.group.add(this.stripes.mesh);
-    } else this.stripes = null;
+      const { profile } = placement;
+      // Its band and stripes, up to the ramp if it has one (right after the input: none here).
+      const flat = profile ? profile.foot : placement.cells + 0.5;
+      if (flat > 0.5) {
+        const band = this.add(ctx.bag.track(buildBeltBand(placement, top, theme)), rubber, false);
+        band.userData.beltBand = conveyor.id;
+        const stripes = new BeltStripes(stripe, placement, top, 0.5, flat);
+        ctx.bag.track(stripes.mesh.geometry);
+        this.group.add(stripes.mesh);
+        this.stripes.push(stripes);
+      }
+      if (profile) this.buildHigh(ctx, placement, profile, materials);
+    }
     let halo: Mesh | null = null;
     if (conveyor?.button) {
       // Its button: a pad on the floor in the belt's identity colour, in its input's pad's rubber but a material of its
@@ -195,8 +311,29 @@ class BeltInputUnit extends BeltUnit {
       const icon = place(this.add(ctx.bag.track(buildBeltIcon(top, theme.conveyor.icon)), rubber, false));
       icon.userData.beltIcon = unit.id;
     }
-    this.seal();
+    this.seal(this.highTop);
     if (halo) this.group.add(halo);
+    if (placement?.profile) this.hang(this.high[1].piece, placement, beltRodsAt(placement).run, painted, theme);
+  }
+
+  /** The ramp and the ceiling run (T1): two pieces that ghost on their own, each with its band and its stripes. */
+  private buildHigh(ctx: StorageBuildContext, placement: BeltPlacement, profile: BeltProfile, materials: BeltMaterials): void {
+    const { theme } = ctx;
+    const holds = highFootprint(placement, profile);
+    const end = placement.cells + 0.5 + rampExtra(profile);
+    const pieces = [
+      { name: 'rampa', table: buildRampTable(placement, theme), band: buildRampBand(placement, theme), from: profile.foot, to: profile.crestS, climb: profile },
+      { name: 'techo', table: buildCeilingTable(placement, theme), band: buildCeilingBand(placement, theme), from: profile.crestS, to: end, climb: profile },
+    ] as const;
+    for (const { name, table, band, from, to, climb } of pieces) {
+      const piece = new BeltPiece(ctx, this.group, holds, name, table, materials.painted);
+      piece.add(band, materials.rubber, false).userData.beltBand = name;
+      const stripes = new BeltStripes(ctx.bag.track(materials.stripe.clone()), placement, profile.high, from, to, climb);
+      piece.adopt(stripes.mesh);
+      this.stripes.push(stripes);
+      this.high.push({ piece, from, to });
+      this.occluders.push(piece.bay);
+    }
   }
 
   /**
@@ -207,9 +344,23 @@ class BeltInputUnit extends BeltUnit {
   animate(snapshot: GameSnapshot, dt: number): void {
     const state = this.belt >= 0 ? snapshot.conveyors[this.belt] : undefined;
     if (!state) return;
-    this.stripes?.sync(state.travel);
+    for (let i = 0; i < this.stripes.length; i++) this.stripes[i].sync(state.travel);
+    if (this.high.length > 0) {
+      const s = riderAt(state, this.end, this.placement!);
+      this.under = null;
+      for (let i = 0; i < this.high.length; i++) {
+        const { piece, from, to } = this.high[i];
+        piece.load(s > from - HALF_BOX && s < to + HALF_BOX, this.highTop);
+        if (s >= from && s < to) this.under = piece;
+      }
+    }
     const back = state.direction < 0 && state.phase !== 'idle';
     this.button?.sync(state.presses, state.accepted, back, snapshot.hint.button === this.beltId, dt);
+  }
+
+  /** The box riding the belt holds the input's slot: it ghosts with the high piece it is over (at rest there, never). */
+  override hidesActorAt(): boolean {
+    return this.under !== null && this.under.bay.hidesActor;
   }
 
   /** The marker lies flat on the table top round the pad, at the chosen slot's floor. */
@@ -229,17 +380,25 @@ class BeltInputUnit extends BeltUnit {
 class BeltExitUnit extends BeltUnit {
   readonly landDelay = 0;
   private readonly light: SlotLight | null = null;
+  /** Itself, high up at the end of a ceiling run (T1): it ghosts whole but for its cue; null on a floor belt. */
+  private readonly high: BeltPiece | null = null;
+  private readonly placement: BeltPlacement | null = null;
+  private readonly highTop: number = -Infinity;
+  /** The id of its one slot. */
+  private readonly slotId: string;
+  private taken = false;
 
   constructor(
     ctx: StorageBuildContext,
     unit: LevelStorage,
     slot: StorageSlotState | undefined,
     /** Its belt's index in level.conveyors, -1 when it has none (validateLevel refuses that). */
-    belt: number,
-    painted: Material,
+    private readonly belt: number,
+    painted: MeshStandardMaterial,
   ) {
     super(unit.id, ctx.boxHeight);
     this.group.userData.beltOutId = unit.id;
+    this.slotId = slot?.id ?? '';
     const { theme } = ctx;
     const conveyor = conveyorsOf(ctx.level)[belt];
     const tray = conveyor !== undefined && isSideExit(conveyor, unit.id);
@@ -252,13 +411,28 @@ class BeltExitUnit extends BeltUnit {
       if (turned) mesh.rotation.y = outwardYaw(facing);
       return mesh;
     };
-    const skirting = place(this.add(ctx.bag.track(buildBeltSkirting(top, identityOf(ctx, belt), tray)), painted, true), true);
+    const input = conveyor && storageOf(ctx.level).find((u) => u.id === conveyor.input);
+    const placement = conveyor && !tray && input?.access.kind === 'front' ? beltPlacement(conveyor, input, input.access.facing, ctx.level) : null;
+    if (placement?.profile) {
+      // The belt's thin top goes on under it: its own, so they fade as one.
+      this.placement = placement;
+      this.highTop = placement.profile.high + ctx.boxHeight;
+      this.high = new BeltPiece(ctx, this.group, highFootprint(placement, placement.profile), 'final', buildHighExitTable(placement, theme), painted);
+      this.occluders.push(this.high.bay);
+    }
+    const { high } = this;
+    /** A part of it: of its high piece, fading with it, or a plain mesh. */
+    const part = (geometry: BufferGeometry, material: MeshStandardMaterial, cast: boolean) =>
+      high ? high.add(geometry, material, cast) : this.add(ctx.bag.track(geometry), material, cast);
+    const skirting = place(part(buildBeltSkirting(top, identityOf(ctx, belt), tray), painted, true), true);
     skirting.userData.beltSkirting = unit.id;
     const cue = slot?.accepts ?? null;
     if (slot && cue) {
       // A cue: the deck glows (its panel), the sticker brightens, a band of light round it (views/RackView SlotLight).
       const light = levelLightOf(ctx, slot, cue);
-      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme, tray)), light.panel, false), true);
+      const geometry = ctx.bag.track(buildBeltDeck(top, theme, tray));
+      // The panel glows in the light's own material, on a high piece too.
+      const deck = place(high ? high.bay.addPart(geometry, light.panel, false) : this.add(geometry, light.panel, false), true);
       deck.userData.beltDeck = unit.id;
       const sticker = place(new Mesh(ctx.bag.track(buildBeltCue(cueLookOf(ctx, cue), top)), light.cue), false);
       sticker.userData.beltCue = slot.id;
@@ -270,13 +444,27 @@ class BeltExitUnit extends BeltUnit {
       this.light = new SlotLight(slot, light.panel, light.cue, band, light.band, light.destined, this.landDelay);
     } else {
       // «Libre»: a plain deck, no light.
-      const deck = place(this.add(ctx.bag.track(buildBeltDeck(top, theme, tray)), painted, false), true);
+      const deck = place(part(buildBeltDeck(top, theme, tray), painted, false), true);
       deck.userData.beltDeck = unit.id;
     }
-    this.seal();
+    this.seal(this.highTop);
+    if (high && placement) this.hang(high, placement, beltRodsAt(placement).exit, painted, theme);
+  }
+
+  /** A high exit: whether a box rests on it or rides over it (what it hides, BeltPiece). */
+  animate(snapshot: GameSnapshot): void {
+    if (!this.high || !this.placement) return;
+    const s = riderAt(snapshot.conveyors[this.belt], this.slotId, this.placement);
+    const from = this.placement.cells + 0.5 + rampExtra(this.placement.profile!);
+    this.high.load(this.taken || s > from - HALF_BOX, this.highTop);
+  }
+
+  override hidesActorAt(): boolean {
+    return this.high !== null && this.high.bay.hidesActor;
   }
 
   override syncSlot(slot: StorageSlotState, invite: number, carried: SlotTone | null, time: number, dt: number): void {
+    this.taken = slot.occupiedBy !== null;
     this.light?.sync(slot.satisfied, invite, carried, time, dt);
   }
 
@@ -307,11 +495,10 @@ export const BELT_IN_RENDER: StorageSkinRender = {
   /** Worked like a rack slot: the marker frames its slot on the table top when the forks are set to it. */
   markerGeometry: buildBeltMarkerGeometry,
   builder(ctx) {
-    const rubber = rubberMaterial(ctx);
-    const stripe = stripeMaterial(ctx);
+    const materials: BeltMaterials = { painted: ctx.mats.painted, rubber: rubberMaterial(ctx), stripe: stripeMaterial(ctx) };
     return {
       build(unit) {
-        return new BeltInputUnit(ctx, unit, conveyorOfUnit(ctx.level, unit.id), ctx.mats.painted, rubber, stripe);
+        return new BeltInputUnit(ctx, unit, conveyorOfUnit(ctx.level, unit.id), materials);
       },
     };
   },

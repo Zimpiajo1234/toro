@@ -2,7 +2,7 @@
  * Difficulty metrics of a level, measured on the solver's grid model (solver.ts): what `npm run levels` prints and
  * what `dificultad:` targets are checked against (docs/LEVELS.md, «Métricas»). Pure.
  */
-import type { LevelBox, LevelData, StorageSkin, ZoneCriteria } from '../../core/types';
+import type { ConveyorPiece, LevelBox, LevelData, StorageSkin, ZoneCriteria } from '../../core/types';
 import { assignBoxes, assignmentsOf, criteriaOf, meets, sortableOf, targetsOf, usesSymbols, type Sortable } from '../../core/sorting';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, hasStorage, storageColumnsOf, storageOf, storageSlotsOf, type StorageSlotRef } from '../../core/storage';
 import { conveyorsOf, sideExitsOf } from '../../core/conveyors';
@@ -67,11 +67,11 @@ export interface LevelMetrics {
    */
   trucks: { trucks: number; columns: number; levels: number; cued: number; free: number; loaded: number };
   /**
-   * «cinta»: the conveyor belts (docs/CONVEYOR.md): how many, their belt cells (all of them, and the floor ones), their
-   * end exits (those with a cue are targets; the «libre» ones keep any box), their buttons (H2: a wrong box at an exit
+   * «cinta»: the conveyor belts (docs/CONVEYOR.md): how many, their belt cells (all of them, and the floor ones; those of
+   * ramps and ceiling runs, T1, absent when there are none), their end exits (those with a cue are targets; the «libre» ones keep any box), their buttons (H2: a wrong box at an exit
    * comes back) and their side exits (H3: always with a cue; absent when there are none).
    */
-  belts: { belts: number; cells: number; floor: number; exits: number; cued: number; buttons: number; sides?: number };
+  belts: { belts: number; cells: number; floor: number; ramp?: number; ceiling?: number; exits: number; cued: number; buttons: number; sides?: number };
   /**
    * «callejones»: states the forklift can reach from which the level can no longer be finished, explored around a
    * shortest plan (solver.deadEnds); null when not measured.
@@ -138,6 +138,7 @@ export function levelMetrics(level: LevelData, options: MetricsOptions = {}): Le
   const { rack, truck, beltOut } = storageCounts(level, grid);
   const belts = conveyorsOf(level);
   const beltCells = belts.flatMap((belt) => belt.cells);
+  const piecesOf = (piece: ConveyorPiece) => beltCells.filter((cell) => cell.piece === piece).length;
   const sides = belts.reduce((n, belt) => n + sideExitsOf(belt).length, 0);
   return {
     id: level.id,
@@ -165,7 +166,8 @@ export function levelMetrics(level: LevelData, options: MetricsOptions = {}): Le
     belts: {
       belts: belts.length,
       cells: beltCells.length,
-      floor: beltCells.filter((cell) => cell.piece === 'suelo').length,
+      floor: piecesOf('suelo'),
+      ...(piecesOf('rampa') > 0 ? { ramp: piecesOf('rampa'), ceiling: piecesOf('techo') } : {}),
       exits: beltOut.units - sides,
       cued: beltOut.cued - sides,
       buttons: belts.filter((belt) => belt.button !== undefined).length,

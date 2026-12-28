@@ -12,6 +12,7 @@
  */
 import {
   BOX_KINDS,
+  CONVEYOR_PIECES,
   FACINGS,
   type BoxKind,
   type ColorId,
@@ -27,7 +28,8 @@ import {
   type ZoneCriteria,
 } from '../core/types';
 import { FACING_X, FACING_Z, runsAlongX } from '../core/racks';
-import { FLOOR_BELT_LEVEL, conveyorOfUnit, conveyorsOf, isSideExit } from '../core/conveyors';
+import { RAMP_CELLS, beltCellHeights } from '../core/beltProfile';
+import { conveyorOfUnit, conveyorsOf, isSideExit } from '../core/conveyors';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, cellOf, frontOf, storageOf } from '../core/storage';
 import { DifficultySyntaxError, formatTargets, parseTargets, type DifficultyTarget } from './difficulty';
 import { validateLevel } from './validateLevel';
@@ -203,8 +205,12 @@ const BELT_PIECE_WORDS: Readonly<Record<string, ConveyorPiece>> = {
   techo: 'techo',
   ceiling: 'techo',
 };
-/** The map character of a floor belt cell in the canonical form (a level without belts never takes it). */
-const BELT_CHAR = '~';
+/**
+ * The map character of each belt piece in the canonical form (a level without that piece never takes it: a spare one
+ * there), and the ones for a floor belt that touches another floor belt's cells.
+ */
+const BELT_PIECE_CHARS: Readonly<Record<ConveyorPiece, string>> = { suelo: '~', rampa: '/', techo: '-' };
+const TOUCHING_BELT_CHARS = '_';
 /** The map characters of the belts' buttons in the canonical form (H2), in order (a level without buttons takes none). */
 const BUTTON_CHARS = 'oO';
 const RACK_EXAMPLE = '«a = estantería frente sur: azul / ▲ + caja coral / libre»';
@@ -811,14 +817,14 @@ class LevelParser {
       );
     });
 
-    // Each belt: its id, its two units and its cells from the input on, each with the piece its character names, at the
-    // floor belt's level (a table, FLOOR_BELT_LEVEL: validateLevel builds only the floor piece so far,
-    // docs/CONVEYOR.md; its two units take their base level from it there).
+    // Each belt: its id, its two units and its cells from the input on, each with the piece its character names
+    // and the height the pieces' order gives it (its units take their base level from it in validateLevel).
+    const heightsOf = (belt: BeltRead) => beltCellHeights(belt.cells.map((c) => c.def.beltCell!.piece));
     const conveyors = belts.map((belt, i) => ({
       id: belt.id,
       input: beltUnitIds[i].input,
       output: beltUnitIds[i].output,
-      cells: belt.cells.map((c) => ({ x: c.x, z: c.z, piece: c.def.beltCell!.piece, height: FLOOR_BELT_LEVEL })),
+      cells: heightsOf(belt).map((height, k) => ({ x: belt.cells[k].x, z: belt.cells[k].z, piece: belt.cells[k].def.beltCell!.piece, height })),
       ...(belt.sides.length > 0 ? { exits: belt.sides.map((side, k) => ({ unit: beltUnitIds[i].sides[k], cell: side.cell })) } : {}),
       ...(buttons[i] ? { button: buttons[i] } : {}),
     }));
@@ -1263,7 +1269,7 @@ class LevelParser {
 
   /**
    * A conveyor belt's legend entry (docs/CONVEYOR.md): «cinta» or «cinta suelo | rampa | techo» (a belt cell: the floor
-   * piece unless another is named; validateLevel builds only the floor one so far), «cinta entrada [(id)]» (its input,
+   * piece unless another is named; T2 will write what stands under a ceiling cell after a «+», refused for now), «cinta entrada [(id)]» (its input,
    * «libre»), «cinta final [(id)]: pista» (its end exit: «libre», a colour, a symbol or both, like a storage level),
    * «cinta salida [(id)]: pista» (a side exit, H3: a colour, a symbol or both, never «libre»; the id of its belt when it
    * touches two) or «cinta botón [(id)]» (its button, H2: the id of its belt, which a level with one belt may leave out).
@@ -1278,6 +1284,8 @@ class LevelParser {
     if (word.kind !== 'word') this.fail(word.pos, `«${word.text}» sobra: una casilla de cinta es «cinta»; sus extremos, ${BELT_EXAMPLE}`);
     const piece = lookup(BELT_PIECE_WORDS, word.key);
     if (piece) {
+      if (piece === 'techo' && toks[2]?.kind === '+')
+        this.fail(toks[2].pos, 'poner algo debajo de una cinta de techo llega más adelante: por ahora no va nada debajo («- = cinta techo»)');
       if (toks.length > 2) this.fail(toks[2].pos, `«${toks[2].text}» sobra: una casilla de cinta es «cinta ${word.text}», sin nada más`);
       def.beltCell = { piece };
       return;
@@ -1340,7 +1348,8 @@ class LevelParser {
   /**
    * The conveyor belts on the map (docs/CONVEYOR.md): every connected group of one belt cell character is one belt's
    * run of cells, a straight line with its input («cinta entrada») just past one end and its end exit («cinta final»)
-   * just past the other, in line; every input and end exit belongs to exactly one belt. Its side exits («cinta salida»,
+   * just past the other, in line; every input and end exit belongs to exactly one belt. A belt with a ramp mixes pieces
+   * (T1), so it is read first, by walking from its input (walkBelt), and its cells are out of those groups. Its side exits («cinta salida»,
    * H3) stand beside its cells (readSideExits). Belts come in the order of their inputs (legend order, then reading order); a belt's id is the
    * one either end carries (both: the same), else c1, c2… in that order.
    */
@@ -1365,9 +1374,40 @@ class LevelParser {
     }
     const found: Omit<BeltRead, 'id' | 'sides'>[] = [];
     const claimed = new Map<number, number>();
+    /** The belt cells still to read (a map index → its character's entry). */
+    const left = new Map<number, LegendDef>();
+    for (const def of legendOrder) if (def.beltCell) for (const c of beltCells.get(def.char) ?? []) left.set(c, def);
+    const mixed: { input: End; exit: End; cells: BeltRead['cells']; facing: Facing }[] = [];
+    for (const input of ends.values()) {
+      if (input.def.beltEnd!.role !== 'entrada') continue;
+      const walks = FACINGS.map((facing) => {
+        const walk = walkBelt(left, input, -FACING_X[facing], -FACING_Z[facing], width, depth);
+        const end = walk.cells.length > 0 ? ends.get(walk.past) : undefined;
+        return { facing, cells: walk.cells, exit: end?.def.beltEnd!.role === 'final' ? end : undefined };
+      });
+      const mixes = walks.filter((walk) => new Set(walk.cells.map((c) => c.def.beltCell!.piece)).size > 1);
+      const whole = mixes.find((walk) => walk.exit !== undefined);
+      if (!whole) {
+        if (mixes.length === 0 || walks.some((walk) => walk.exit !== undefined)) continue;
+        const last = mixes[0].cells.at(-1)!;
+        this.fail(cellPos(last.x, last.z), `la cinta que sale de la entrada «${input.def.char}» se acaba aquí sin salida final: tras su última casilla va una «cinta final: pista», en la misma línea recta (${BELT_EXAMPLE})`);
+      }
+      mixed.push({ input, exit: whole.exit!, cells: whole.cells, facing: whole.facing });
+    }
+    for (const belt of mixed) {
+      for (const end of [belt.input, belt.exit]) {
+        const index = end.z * width + end.x;
+        if (claimed.has(index)) this.fail(cellPos(end.x, end.z), `esta ${roleOf(end)} toca dos cintas: cada cinta lleva su propia entrada y su propia salida final`);
+        claimed.set(index, found.length);
+      }
+      for (const cell of belt.cells) left.delete(cell.z * width + cell.x);
+      found.push(belt);
+    }
+    /** The ends of the belts with a ramp are taken: a belt beside them does not count them as its own. */
+    const taken = new Set(claimed.keys());
     for (const def of legendOrder) {
-      const cells = def.beltCell ? beltCells.get(def.char) : undefined;
-      if (!cells) continue;
+      if (!def.beltCell) continue;
+      const cells = new Set([...(beltCells.get(def.char) ?? [])].filter((c) => left.has(c)));
       for (const group of groupsOf(cells, width, depth)) {
         const xs = group.map((c) => c % width);
         const zs = group.map((c) => Math.floor(c / width));
@@ -1390,7 +1430,7 @@ class LevelParser {
             const nx = x + dx;
             const nz = z + dz;
             const end = nx >= 0 && nz >= 0 && nx < width && nz < depth ? ends.get(nz * width + nx) : undefined;
-            if (end) touching.push({ index: nz * width + nx, end, cell: c });
+            if (end && !taken.has(nz * width + nx)) touching.push({ index: nz * width + nx, end, cell: c });
           }
         }
         const inputs = touching.filter((t) => t.end.def.beltEnd!.role === 'entrada');
@@ -1738,6 +1778,31 @@ function groupsOf(cells: ReadonlySet<number>, width: number, depth: number): num
   return groups;
 }
 
+/**
+ * The run of belt cells from `input` on, straight along (dx, dz): it goes on over a cell of the same character or of
+ * another piece (another character of the same piece is another belt), and `past` is the map index where it ends (-1
+ * off the map).
+ */
+function walkBelt(
+  left: ReadonlyMap<number, LegendDef>,
+  input: { x: number; z: number },
+  dx: number,
+  dz: number,
+  width: number,
+  depth: number,
+): { cells: BeltRead['cells']; past: number } {
+  const cells: BeltRead['cells'] = [];
+  for (;;) {
+    const x = input.x + dx * (cells.length + 1);
+    const z = input.z + dz * (cells.length + 1);
+    if (x < 0 || z < 0 || x >= width || z >= depth) return { cells, past: -1 };
+    const def = left.get(z * width + x);
+    const before = cells.at(-1)?.def;
+    if (!def || (before && before !== def && before.beltCell!.piece === def.beltCell!.piece)) return { cells, past: z * width + x };
+    cells.push({ x, z, def });
+  }
+}
+
 /** 4-connected group of `cells` containing `start` (cells indexed z * width + x). */
 function floodFill(cells: ReadonlySet<number>, start: number, width: number, depth: number): number[] {
   const group = [start];
@@ -1981,11 +2046,27 @@ function explainValidation(message: string, ctx: ValidationContext): { pos: Pos;
     return { pos: rack?.columns[column] ?? rack?.def.pos ?? ctx.title, reason: `hay más de un reparto: ${levelText('rack', rack, column, Number(m[4]))} ${kinds}; ${advice}` };
   }
   // Conveyor belts (docs/CONVEYOR.md «Validación»: what validateLevel says about a belt that a .level can give it).
-  if ((m = /^conveyors\[(\d+)\]\.cells\[(\d+)\] is a (rampa|techo) piece/.exec(message))) {
-    const cell = ctx.belts[Number(m[1])]?.[Number(m[2])];
+  const order = `una cinta es toda de suelo, o bien suelo (o nada), una rampa de ${RAMP_CELLS} casillas y techo hasta su salida final`;
+  if ((m = /^conveyors\[(\d+)\]\.cells\[(\d+)\] \(\S+\) is a (suelo|rampa|techo) piece (after|with no ramp)/.exec(message))) {
+    const why =
+      m[3] === 'rampa'
+        ? 'una cinta no vuelve a bajar: después de su techo no va otra rampa'
+        : m[3] === 'techo'
+          ? `a esta casilla de techo no se llega: antes va una rampa de ${RAMP_CELLS} casillas («/ = cinta rampa»)`
+          : 'después de la rampa la cinta sigue por el techo: aquí no va una casilla de suelo';
+    return { pos: ctx.belts[Number(m[1])]?.[Number(m[2])]?.cell ?? ctx.title, reason: `${why}; ${order}` };
+  }
+  if ((m = /^conveyors\[(\d+)\] (?:has a ramp of (\d+) cells|ends in its ramp)/.exec(message))) {
+    const ramp = ctx.belts[Number(m[1])]?.filter((cell) => cell.def.beltCell?.piece === 'rampa') ?? [];
+    return m[2] !== undefined
+      ? { pos: ramp[0]?.cell ?? ctx.title, reason: `la rampa de una cinta ocupa siempre ${RAMP_CELLS} casillas seguidas, y esta tiene ${m[2]}; ${order}` }
+      : { pos: ramp.at(-1)?.cell ?? ctx.title, reason: `la rampa no puede dar directa a la salida final: entre las dos va al menos una casilla de techo («- = cinta techo»); ${order}` };
+  }
+  if ((m = /^beltExits\[(\d+)\] stands beside the (rampa|techo) piece/.exec(message))) {
+    const exit = ctx.units.beltOut[Number(m[1])];
     return {
-      pos: cell?.def.pos ?? ctx.title,
-      reason: `la cinta ${m[3] === 'rampa' ? 'en rampa' : 'de techo'} llega más adelante: por ahora solo se construye la cinta de suelo («~ = cinta»)`,
+      pos: exit?.cell ?? ctx.title,
+      reason: `las salidas laterales ${m[2] === 'rampa' ? 'no van en la rampa' : 'en el techo llegan más adelante'}: por ahora «${exit?.def.char ?? '?'}» va pegada a una casilla de suelo de su cinta`,
     };
   }
   if ((m = /^conveyors\[(\d+)\]\.button at (-?\d+),(-?\d+) has no free floor beside it/.exec(message)))
@@ -2201,9 +2282,10 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
   const { width, depth } = level.size;
   const grid = Array.from({ length: depth }, () => new Array<string>(width).fill('.'));
   const used = new Set<string>([...RESERVED, '=', ':']);
-  // A floor belt's cells are always «~» (docs/CONVEYOR.md); a level without belts keeps it as a spare character.
+  // Every belt piece has its character («~», «/», «-»: docs/CONVEYOR.md); a level without it keeps it as a spare one.
   const belts = conveyorsOf(level);
-  if (belts.length > 0) used.add(BELT_CHAR);
+  const pieces = CONVEYOR_PIECES.filter((piece) => belts.some((belt) => belt.cells.some((cell) => cell.piece === piece)));
+  for (const piece of pieces) used.add(BELT_PIECE_CHARS[piece]);
   const legendTail: RenderEntry[] = [];
   const key = (x: number, z: number) => z * width + x;
 
@@ -2277,17 +2359,24 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
     });
     return ch;
   });
-  // Conveyor belts: every belt cell takes its piece's character (a floor belt «~»; a piece not built yet, its own).
-  const pieceChars = new Map<string, string>();
+  // Conveyor belts: every belt cell takes its piece's character. A floor belt touching another one that already took it
+  // gets a character of its own, or the two would read as one belt (one with a ramp is read cell by cell: no need).
+  const extraChars: string[] = [];
+  const floorOnly = belts.filter((belt) => belt.cells.every((cell) => cell.piece === 'suelo'));
   for (const belt of belts) {
-    for (const cell of belt.cells) {
-      let ch = cell.piece === 'suelo' ? BELT_CHAR : pieceChars.get(cell.piece);
-      if (ch === undefined) {
-        ch = take('/\\-_', used);
-        pieceChars.set(cell.piece, ch);
+    let floor = BELT_PIECE_CHARS.suelo;
+    if (floorOnly.includes(belt)) {
+      const touching = new Set<string>();
+      for (const other of floorOnly) {
+        if (other === belt) break;
+        for (const c of belt.cells)
+          for (const o of other.cells) if (Math.abs(c.x - o.x) + Math.abs(c.z - o.z) === 1) touching.add(grid[o.z][o.x]);
       }
-      grid[cell.z][cell.x] = ch;
+      const free = [floor, ...extraChars].find((ch) => !touching.has(ch));
+      if (free === undefined) extraChars.push(take(TOUCHING_BELT_CHARS, used));
+      floor = free ?? extraChars.at(-1)!;
     }
+    for (const cell of belt.cells) grid[cell.z][cell.x] = cell.piece === 'suelo' ? floor : BELT_PIECE_CHARS[cell.piece];
   }
   // Their buttons (H2): one character each, «o» first; the id of its belt only when the level has several.
   const buttonEntries: RenderEntry[] = [];
@@ -2373,12 +2462,12 @@ export function drawLevel(level: LevelData): { grid: string[][]; legend: string[
     };
     entries.push({ char: unitChars[u], text: unitText(unit, unit.id === generated ? null : unit.id, boxAt), group: unit.skin });
   });
-  // The belt cells' characters, once each, after the belts' ends: «~ = cinta»; then their buttons.
-  if (belts.length > 0) {
-    if (belts.some((belt) => belt.cells.some((cell) => cell.piece === 'suelo'))) entries.push({ char: BELT_CHAR, text: 'cinta', group: 'cinta' });
-    for (const [piece, ch] of pieceChars) entries.push({ char: ch, text: `cinta ${piece}`, group: 'cinta' });
-    entries.push(...buttonEntries);
+  // The belt cells' characters, once each, after the belts' ends: «~ = cinta», «/ = cinta rampa»…; then their buttons.
+  for (const piece of pieces) {
+    const text = piece === 'suelo' ? 'cinta' : `cinta ${piece}`;
+    for (const char of piece === 'suelo' ? [BELT_PIECE_CHARS.suelo, ...extraChars] : [BELT_PIECE_CHARS[piece]]) entries.push({ char, text, group: 'cinta' });
   }
+  entries.push(...buttonEntries);
 
   return { grid, legend: layoutLegend([...entries, ...legendTail]) };
 }

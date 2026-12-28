@@ -6,6 +6,7 @@ import { STORAGE_SKINS, hasStorage, storageOf } from '../core/storage';
 import {
   COLOR_IDS,
   DEFAULT_SYMBOL,
+  type BeltRide,
   type BoxState,
   type CellPos,
   type ColorId,
@@ -306,7 +307,7 @@ export class LevelView {
       const view = this.boxViews.get(box.id);
       if (!view) continue;
       if (box.carried) carried = box;
-      view.sync(box, this.forklift.anchor, box.id === target, dt);
+      view.sync(box, this.forklift.anchor, box.id === target, dt, rideOf(snapshot, box.id));
     }
 
     // Teach the goal without words (the optional target hints, P): the zones that would take the carried box breathe,
@@ -688,10 +689,24 @@ export class LevelView {
       const view = this.boxViews.get(box.id);
       if (!view) continue;
       if (this.onShelf(box)) {
-        const id = box.slotId!;
+        const id = this.heldAt(snapshot, box);
         view.setGhost(!snapshot.completed && (this.unitOfSlotId(id)?.hidesActorAt(id) ?? false), dt);
       } else if (!this.stacking) view.setGhost(false, dt);
     }
+  }
+
+  /**
+   * The storage slot whose unit holds `box` (one on a shelf) on screen: its own, but for a box riding a belt with a ramp
+   * (T1), which takes its input's slot all the way: once it is over its exit's cell, that exit's.
+   */
+  private heldAt(snapshot: GameSnapshot, box: BoxState): string {
+    for (let i = 0; i < snapshot.conveyors.length; i++) {
+      const { boxId, ride, exitSlotId } = snapshot.conveyors[i];
+      if (!ride || boxId !== box.id || exitSlotId === undefined) continue;
+      const exit = this.slotAt(snapshot, exitSlotId);
+      if (exit && Math.abs(exit.pos.x - box.pos.x) + Math.abs(exit.pos.z - box.pos.z) < 0.5) return exitSlotId;
+    }
+    return box.slotId!;
   }
 
   /** True when the stacked box `view` (resting on `cell`) hides the cabin, a box lid in another cell or a zone pad. */
@@ -983,4 +998,13 @@ function worldBox(min: Vector3, max: Vector3, position: Vector3, rotationY: numb
     out.expandByPoint(new Vector3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c).add(position));
   }
   return [out.min, out.max];
+}
+
+/** How box `id` lies on the belt with a ramp that carries it (ConveyorState.ride), or null. */
+function rideOf(snapshot: GameSnapshot, id: string): BeltRide | null {
+  for (let i = 0; i < snapshot.conveyors.length; i++) {
+    const { boxId, ride } = snapshot.conveyors[i];
+    if (ride && boxId === id) return ride;
+  }
+  return null;
 }

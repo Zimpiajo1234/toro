@@ -44,7 +44,7 @@ const threeTrucks = parseLevel(threeTrucksText, 'src/data/levels/pruebas/tres-ca
 describe('the objectives counter over whole levels played with the real controls', () => {
   it.each([
     ['level 3', LEVELS.find((l) => l.order === 3)!, 3],
-    ['the Benchmark', getSpecialLevel(BENCHMARK_ID)!, 13],
+    ['the Benchmark', getSpecialLevel(BENCHMARK_ID)!, 14],
     ['the three-truck fixture', threeTrucks, null],
   ] as [string, LevelData, number | null][])('%s: from every box still to place down to 0 as it completes', (_, level, boxes) => {
     const fresh = new GameState(level).getSnapshot();

@@ -109,13 +109,14 @@ function trucksText(m: LevelMetrics): string {
 
 /**
  * «1 (2 casillas de suelo; 1 salida final con pista; 2 salidas laterales; 1 botón)»: the conveyor belts
- * (docs/CONVEYOR.md), their belt cells, their end exits (with a cue: targets; «libre»: they keep any box), and their
+ * (docs/CONVEYOR.md), their belt cells (by piece with a ramp: «4 casillas (1 de suelo, 2 de rampa, 1 de techo)»), their
+ * end exits (with a cue: targets; «libre»: they keep any box), and their
  * side exits (H3) and buttons (H2), when they have any.
  */
 function beltsText(m: LevelMetrics): string {
   const b = m.belts;
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-  const cells = `${plural(b.cells, 'casilla', 'casillas')}${b.floor === b.cells ? ' de suelo' : ` (${b.floor} de suelo)`}`;
+  const cells = `${plural(b.cells, 'casilla', 'casillas')}${b.ramp ? ` (${b.floor} de suelo, ${b.ramp} de rampa, ${b.ceiling} de techo)` : ' de suelo'}`;
   const exits = plural(b.exits, 'salida final', 'salidas finales');
   const sides = b.sides ? `; ${plural(b.sides, 'salida lateral', 'salidas laterales')}` : '';
   const buttons = b.buttons > 0 ? `; ${plural(b.buttons, 'botón', 'botones')}` : '';

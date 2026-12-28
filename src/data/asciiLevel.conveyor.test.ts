@@ -431,14 +431,14 @@ describe('side exits in the .level format (H3)', () => {
 });
 
 describe('validateLevel belt messages, in Spanish at the place to fix', () => {
-  it('a ramp or ceiling piece: not built yet (the data already names it), at its legend entry', () => {
-    for (const [piece, words] of [
-      ['rampa', 'en rampa'],
-      ['techo', 'de techo'],
-    ]) {
+  it('a belt all ramp or all ceiling: read as written, refused at its cell (the orders allowed: asciiLevel.conveyorCeiling.test.ts)', () => {
+    for (const [piece, reason] of [
+      ['rampa', /^la rampa de una cinta ocupa siempre 2 casillas seguidas, y esta tiene 1;/],
+      ['techo', /^a esta casilla de techo no se llega: antes va una rampa de 2 casillas/],
+    ] as const) {
       const line = `A = cinta entrada   B = cinta final: azul   ~ = cinta ${piece}`;
       expect(conveyorsOf(levelOf(legend(line)))[0].cells[0].piece).toBe(piece);
-      expectInvalid(legend(line), LEGEND, columnOf(line, '~'), new RegExp(`^la cinta ${words} llega más adelante: por ahora solo se construye la cinta de suelo`));
+      expectInvalid(legend(line), ...at(0, 1), reason);
     }
   });
 

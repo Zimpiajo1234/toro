@@ -236,7 +236,7 @@ export class GameState {
     this.motion.z = forklift.pos.z;
     this.motion.heading = forklift.heading;
     this.interaction = new Interaction(level, config, forklift, boxes, zones, this.grid, this.world, this.aim);
-    this.belts = new ConveyorSystem(level, this.grid);
+    this.belts = new ConveyorSystem(level, this.grid, config.box.size);
     this.buttonCentres = conveyorsOf(level).map((c) => (c.button ? cellToWorld(c.button, size) : null));
     this.hasButtons = hasBeltButtons(level);
     this.snapshot = {

@@ -1,4 +1,5 @@
 import type { GameConfig } from '../config';
+import { SLOT_FLOOR, slotFloorY } from '../core/storage';
 
 /**
  * Visual dimensions of the diorama (world units, 1 = one cell).
@@ -38,8 +39,8 @@ export const ZONE = {
  */
 export const RACK = {
   /** Top of the bottom deck: slot 0's floor. */
-  base: 0.04,
-  pitch: 0.74,
+  base: SLOT_FLOOR.base,
+  pitch: SLOT_FLOOR.pitch,
   /** Height of the cream beams: under every slot floor above the deck and on top of each column. */
   beam: 0.04,
   /** Fork top above the selected slot floor at a rack: empty (tines just over the beam) and under the load. */
@@ -71,7 +72,7 @@ export const DOCK = {
 
 /** World y of the floor of rack slot `level` (fractional levels interpolate: the forks between slots). */
 export function rackSlotY(level: number): number {
-  return RACK.base + level * RACK.pitch;
+  return slotFloorY(level);
 }
 
 export interface BoxDims {

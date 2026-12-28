@@ -28,7 +28,7 @@ describe('precomputed level minimums', () => {
 
   it('cover levels 1–3 and the Benchmark, all exact today', () => {
     expect(Object.keys(MINIMUMS_FILE.levels)).toEqual(ALL.map((l) => l.id));
-    expect(levelMinimum(BENCHMARK_ID)).toEqual({ moves: 15, exact: true });
+    expect(levelMinimum(BENCHMARK_ID)).toEqual({ moves: 16, exact: true });
     for (const level of ALL) {
       const m = levelMinimum(level.id)!;
       expect(m.exact, level.id).toBe(true);

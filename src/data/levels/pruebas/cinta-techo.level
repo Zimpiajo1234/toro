@@ -1,0 +1,24 @@
+# 904 · Cinta con rampa y techo de prueba
+id: cinta-techo-prueba
+limit: 1
+dificultad: movimientos=2, extra=0, repartos=1, cinta=1
+nota: Nivel de prueba (docs/CONVEYOR.md, T1), fuera del juego: ni el registro ni npm run levels leen src/data/levels/pruebas/. Lo usa src/integration/conveyorCeilingFixture.test.ts.
+nota: La cinta va de A (3,6) a B (3,0): una casilla de suelo, la rampa (dos casillas) y dos de techo. B, «azul ●», queda en alto, al nivel 2: solo se llega por la cinta. El botón «o» (4,6) devuelve la última caja equivocada, rampa abajo.
+nota: Reparto único: el azul ● a B y el coral ■ a la zona coral. En orden, 2 movimientos. La trampa: el coral ■ enviado primero ocupa B; el azul ● espera en A y el botón no puede devolver el coral hasta que A se vacía.
+
+  0123456
+0 p..B..p
+1 p..-..p
+2 ...-...
+3 .../...
+4 .../...
+5 ...~...
+6 ...Ao..
+7 .......
+8 .a...b.
+9 1..^...
+
+1 = zona coral
+a = caja azul ●            b = caja coral ■
+A = cinta entrada          B = cinta final: azul ●    ~ = cinta                  / = cinta rampa
+- = cinta techo            o = cinta botón

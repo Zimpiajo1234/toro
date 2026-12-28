@@ -6,6 +6,7 @@
  * the one rule that says which exit a box takes (`beltRoute`). Validation, logic, the level solver and the render all
  * read a belt through these. Pure.
  */
+import { FLOOR_BELT_LEVEL } from './beltProfile';
 import type { CellPos, ConveyorExit, LevelConveyor, LevelData, LevelStorage, ZoneCriteria } from './types';
 import { cueOf, meets, type Sortable } from './sorting';
 import { storageOf } from './storage';
@@ -13,9 +14,10 @@ import { storageOf } from './storage';
 /**
  * The level a floor belt («suelo») runs at (docs/CONVEYOR.md, H1b): a table whose top is the floor of a rack's
  * level-1 slot, so a box set down on its input with the forks at level 1 (F, as at a rack) rides level into its end
- * exit. Its cells carry it as their `height`; its input and end exit stand there (their units' `baseLevel`).
+ * exit. Its cells carry it as their `height`; its input and end exit stand there (their units' `baseLevel`). The
+ * ceiling belt («techo», T1) runs one slot higher, at the end of a ramp (core/beltProfile: the surface between them).
  */
-export const FLOOR_BELT_LEVEL = 1;
+export { CEILING_BELT_LEVEL, FLOOR_BELT_LEVEL } from './beltProfile';
 
 /** A level's belts (none → an empty list), in the order of their inputs. */
 export function conveyorsOf(level: Pick<LevelData, 'conveyors'>): readonly LevelConveyor[] {
@@ -88,7 +90,8 @@ export function beltUnitsOf(
 
 /**
  * The levels a belt's input, end exit and side exits (in belt order) stand at: the height of the belt cell next to each
- * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL.
+ * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL; with a ramp and a
+ * ceiling run (T1), the end exit up there, CEILING_BELT_LEVEL.
  */
 export function beltEndLevels(conveyor: Pick<LevelConveyor, 'cells' | 'exits'>): { input: number; output: number; exits: number[] } {
   const cells = conveyor.cells;

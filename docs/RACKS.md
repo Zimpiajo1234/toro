@@ -192,22 +192,25 @@ Su fila dice `sound: 'metal'`:
 
 ## Nivel Benchmark (solo Modo prueba)
 
-- Archivo: `src/data/levels/especiales/benchmark.level` (id `benchmark`, orden 100, 11×9, `limit: 2`, ventanas norte 8-9
+- Archivo: `src/data/levels/especiales/benchmark.level` (id `benchmark`, orden 100, 12×9, `limit: 2`, ventanas norte 8-9
   y oeste 2-4). El registro lo carga aparte (`SPECIAL_LEVELS`, `getSpecialLevel(BENCHMARK_ID)`; docs/LEVELS.md): nunca
   entra en `LEVELS` ni en ProgressStore (tiempos y desbloqueos van por los ids de `LEVELS`). Contenido y cadena de
   deducción: sus líneas `nota:`; lo comprueban `benchmark.test.ts` y `benchmarkPlayable.test.ts` (piloto automático a
-  60 y 20 fps con F / V y marcha atrás). Reúne las estanterías, un camión (docs/DOCKS.md «Nivel Benchmark») y una
-  cinta transportadora (docs/CONVEYOR.md): 13 cajas, 13 objetivos (2 zonas + 6 huecos con pista + 3 niveles de camión con
-  pista + la salida final y la salida lateral de la cinta), un solo reparto.
+  60 y 20 fps con F / V y marcha atrás). Reúne las estanterías, un camión (docs/DOCKS.md «Nivel Benchmark») y dos
+  cintas transportadoras (docs/CONVEYOR.md): 14 cajas, 14 objetivos (2 zonas + 6 huecos con pista + 3 niveles de camión con
+  pista + las dos salidas de la cinta del suelo y la salida en alto de la que sube), un solo reparto.
 - Sus estanterías: **R** (frente sur, contra el muro norte, mira a la cámara) y **S** (frente norte, en medio, le da la
   espalda: sus pistas se leen por detrás o girando con Q / E, y se carga rodeándola), de 2 columnas de 3 huecos, con una
   estantería de madera a una casilla de cada una para comparar. La trampa (el menta ◆ en el hueco «menta», que es del
   «◆» de encima), el hueco equivocado (el menta ▲ en el «◆»: se cambian aparcando uno en el hueco libre de arriba) y un
   coral ◆ aparcado arriba en S.
-- Medido (`npm run levels -- benchmark`, 2026-12-28, ya con la cinta, su botón y su salida lateral): movimientos 15 (exacto), extra 2,
+- Medido (`npm run levels -- benchmark`, 2026-12-28, con la segunda cinta, T1): movimientos 16 (exacto), extra 2, bloqueos 5,
+  trampas 15, repartos 1, huecos 12, camión 4, cinta 2, estrechas 8, libre 70 %, ambiguas 13, callejones 0 en 60 estados;
+  sus 9 objetivos `dificultad:` se cumplen. Mínimo del contador de movimientos: 16 (`levelMinimums.json`).
+- Antes de ella (2026-12-28, con la cinta del suelo, su botón y su salida lateral): movimientos 15 (exacto), extra 2,
   bloqueos 5, trampas 13, repartos 1, huecos 12 (6 con pista, 6 libres), camión 4 (3 con pista, 1 libre), cinta 1 (1
   salida lateral, 1 botón), estrechas 11, libre 74 %, ambiguas 12, callejones 0 en 60 estados; sus 9 objetivos `dificultad:` se cumplen.
-  Mínimo del contador de movimientos: 15 (`levelMinimums.json`). Antes de la cinta: 14 movimientos, bloqueos 4, trampas
+  Mínimo del contador de movimientos: 15. Antes de la cinta: 14 movimientos, bloqueos 4, trampas
   12, libre 78 %. La mesa de la cinta (H1b, a nivel 1: su entrada se carga con F como un hueco de nivel 1) no cambió
   ninguna cifra; su botón (H2, en (7,2), junto a A) era una casilla más ocupada (estrechas 8 → 9 y libre 75 % → 74 %),
   y desde H2b es una almohadilla en el suelo en (7,3), suelo para las métricas: estrechas 8 y libre 75 % otra vez; desde
