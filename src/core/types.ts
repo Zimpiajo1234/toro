@@ -234,17 +234,19 @@ export type BeltUnit = LevelStorage & { readonly access: Extract<StorageAccess, 
 
 /**
  * The pieces a belt is built from (docs/CONVEYOR.md «Las tres piezas»): `suelo` = a flat band on a table standing on
- * the floor (its top at level 1: core/conveyors FLOOR_BELT_LEVEL), `rampa` = a ramp that climbs to the ceiling, `techo`
- * = a band hung under the ceiling. The data carries them all from the first milestone; only `suelo` is built so far
- * (validateLevel refuses the others for now).
+ * the floor (its top at level 1: core/conveyors FLOOR_BELT_LEVEL), `rampa` = a ramp of two cells on the same closed base
+ * that climbs to level 2, `techo` = a band at level 2 hung from thin rods, with nothing under it (T1). A belt is all
+ * `suelo`, or `suelo`* → `rampa` ×2 → `techo` (one or more): it only climbs, and only once (validateLevel).
  */
 export const CONVEYOR_PIECES = ['suelo', 'rampa', 'techo'] as const;
 export type ConveyorPiece = (typeof CONVEYOR_PIECES)[number];
 
 /**
  * One cell of a belt: its map cell, its piece and the height of its surface there, in levels like a storage slot's
- * (0 = the floor; a floor belt's table, 1: the floor of a rack's level-1 slot). The belt's input and end exit stand at
- * the height of the cell next to each (their units' `baseLevel`).
+ * (0 = the floor; a floor belt's table, 1: the floor of a rack's level-1 slot; a ceiling one, 2). On a ramp it is the
+ * height at the cell's edge towards the input: 1 and 1.5 (core/beltProfile beltCellHeights: it follows from the pieces'
+ * order, so validateLevel fills it in). The belt's input and end exit stand at the height of the cell next to each (their
+ * units' `baseLevel`).
  */
 export interface ConveyorCell {
   x: number;
@@ -584,6 +586,23 @@ export interface ConveyorState {
    */
   presses: number;
   accepted: number;
+  /**
+   * How the box on it lies (T1), only on a belt with a ramp and only meant while `boxId` is set, from the moment it is
+   * set down (or its button pressed) until it rests in a slot again: the render draws it there instead of at its slot's
+   * height. The same object all along, written in place.
+   */
+  readonly ride?: BeltRide;
+}
+
+/** A box riding a belt with a ramp (ConveyorState.ride): `pos` in BoxState stays where it is on the map. */
+export interface BeltRide {
+  /** Height (u) of the centre of its bottom. */
+  y: number;
+  /** Its tilt (rad): its side towards the exit up. 0 off the ramp. */
+  pitch: number;
+  /** The belt's way over the map, towards its exit (unit vector), whichever way it runs. */
+  readonly dx: number;
+  readonly dz: number;
 }
 
 /**

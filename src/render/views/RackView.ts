@@ -165,13 +165,15 @@ export class RackBay {
      * Bounds of the whole rack: a box reaching into them is in one of its slots or going in / out, and never makes a
      * bay ghost (an open bay's box is coarse: it would "hide" the boxes of the next column from a corner view).
      */
-    readonly holds: Box3,
+    readonly holds: Box3 | readonly Box3[],
     readonly column: number,
     geometry: BufferGeometry,
     material: MeshStandardMaterial,
     private readonly depthOnly: Material,
-    /** userData tag of its frame mesh: a rack bay, or the sign over a dock door (views/TruckView). */
-    kind: 'rack' | 'sign' = 'rack',
+    /** userData tag of its frame mesh: a rack bay, the sign over a dock door (views/TruckView) or a high belt piece. */
+    kind: 'rack' | 'sign' | 'beltPiece' = 'rack',
+    /** What else the bay must not hide (render/storage Occluder): the cues of the belts under a high belt piece. */
+    readonly reveals?: readonly Box3[],
   ) {
     this.frame = this.addPart(geometry, material);
     this.frame.userData[kind] = true;
@@ -185,11 +187,16 @@ export class RackBay {
     return this.actor;
   }
 
-  addPart(geometry: BufferGeometry, material: MeshStandardMaterial): Mesh {
+  addPart(geometry: BufferGeometry, material: MeshStandardMaterial, cast = true): Mesh {
+    return this.adoptPart(new Mesh(geometry, material), cast);
+  }
+
+  /** A mesh made elsewhere (a belt's stripes, which move) as a part of the bay: its material fades with it. */
+  adoptPart(mesh: Mesh<BufferGeometry, MeshStandardMaterial>, cast: boolean): Mesh {
+    const { geometry, material } = mesh;
     material.transparent = true;
     material.depthFunc = LessEqualDepth;
-    const mesh = new Mesh(geometry, material);
-    mesh.castShadow = true;
+    mesh.castShadow = cast;
     mesh.receiveShadow = true;
     const depthPass = new Mesh(geometry, this.depthOnly);
     depthPass.visible = false;

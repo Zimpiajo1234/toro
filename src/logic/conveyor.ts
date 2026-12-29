@@ -1,7 +1,9 @@
-import { beltExitIdsOf, beltExitRulesOf, beltPathOf, beltRoute, conveyorsOf, sideExitsOf, type BeltExitRule } from '../core/conveyors';
+import { GAME_CONFIG } from '../config';
+import { beltProfileOf, rampExtra, restOnSurface, type BeltProfile, type SurfacePoint } from '../core/beltProfile';
+import { beltExitIdsOf, beltExitRulesOf, beltPathOf, beltRoute, conveyorsOf, FLOOR_BELT_LEVEL, sideExitsOf, type BeltExitRule } from '../core/conveyors';
 import type { Sortable } from '../core/sorting';
-import { slotIdOf } from '../core/storage';
-import { cellToWorld, type BeltButtonRefusal, type BoxState, type ConveyorState, type LevelData, type Vec2 } from '../core/types';
+import { slotFloorY, slotIdOf } from '../core/storage';
+import { cellToWorld, type BeltButtonRefusal, type BeltRide, type BoxState, type ConveyorState, type LevelData, type Vec2 } from '../core/types';
 import type { LevelGrid } from './grid';
 
 /**
@@ -113,7 +115,9 @@ interface Route {
   readonly path: Float64Array;
   /** Its turn off the belt; null to the end exit, straight on. */
   readonly turn: Turn | null;
-  /** Length of the path (cells), the turn's corner rounded. */
+  /** The surface it climbs along (T1), when its way goes up the belt's ramp (T3: into a high side exit too); null = level all the way. */
+  readonly climb: BeltProfile | null;
+  /** Length of the path (cells), the turn's corner rounded; up a ramp, along the surface. */
   readonly length: number;
   /** Peak speed of a run (CONVEYOR.speed, lower only on a path too short to reach it) and the run's cruise time (s). */
   readonly peak: number;
@@ -131,6 +135,8 @@ interface Belt {
   /** Its routes, one per exit in the order a box meets them (core/conveyors beltExitIdsOf), and those exits' cues. */
   readonly routes: readonly Route[];
   readonly rules: readonly BeltExitRule[];
+  /** state.ride, to write into (a belt with a ramp), or null. */
+  readonly ride: BeltRide | null;
   /** The route of the box on it (or of the last one). */
   route: Route;
   /** The box settling or riding on it (index in the snapshot's boxes), -1 = none. */
@@ -160,6 +166,10 @@ interface Belt {
  * Its button (H2) runs it the other way: GameState moves the last returnable box (`takeLast`) into the input's slot,
  * sealed, and `reverse` sends the belt back from the exit it is in (`pressSec`, then the same ride mirrored, direction
  * −1, its surface going back); at the input's centre the box rests again (ConveyorHost.returned).
+ * On a belt with a ramp (T1) the run is the same, measured along the surface (core/beltProfile): how high the box rides
+ * and how it tips are closed-form functions of the distance covered too, written into `state.ride` (BoxState.level stays
+ * the level of the slot that holds the box), and the way back retraces them. A side exit off its ceiling run (T3) is both
+ * at once: up the ramp, then round the turn up there.
  * Deterministic: a run's position is a closed-form function of the time since it started (sine-eased ramps, a cruise),
  * so 60 and 20 fps go through the same states, the arrival differing by less than a frame. Allocates nothing per frame.
  */
@@ -167,12 +177,17 @@ export class ConveyorSystem {
   /** Every belt's live state, in level.conveyors order (GameSnapshot.conveyors). */
   readonly states: ConveyorState[] = [];
   private readonly belts: Belt[] = [];
+  /** Half a box: what lies on the surface each side of its centre. */
+  private readonly half: number;
+  private readonly lie: SurfacePoint = { u: 0, y: 0, angle: 0 };
 
-  constructor(level: LevelData, grid: LevelGrid) {
+  constructor(level: LevelData, grid: LevelGrid, boxSize: number = GAME_CONFIG.box.size) {
+    this.half = boxSize / 2;
     const columnOf = (unitId: string) => grid.columns.findIndex((c) => c.unitId === unitId);
     for (const conveyor of conveyorsOf(level)) {
       const input = columnOf(conveyor.input);
       const sides = sideExitsOf(conveyor).length;
+      const profile = beltProfileOf(conveyor.cells);
       const routes = beltExitIdsOf(conveyor).map((unitId, r): Route => {
         const exit = columnOf(unitId);
         const cells = beltPathOf(level, conveyor, unitId);
@@ -184,6 +199,9 @@ export class ConveyorSystem {
         });
         let length = 0;
         for (let i = 1; i < cells.length; i++) length += Math.hypot(path[2 * i] - path[2 * i - 2], path[2 * i + 1] - path[2 * i - 1]);
+        // Up the ramp to the end exit and to a side exit off the ceiling run (T3); one off a floor cell comes before it.
+        const climb = r < sides && conveyor.cells[sideExitsOf(conveyor)[r].cell].piece !== 'techo' ? null : profile;
+        if (climb) length += rampExtra(climb);
         const turn = r < sides ? turnOf(path, length) : null;
         if (turn) length += turn.end - turn.start - 2 * turn.radius;
         const ramp = CONVEYOR.rampSec;
@@ -191,9 +209,22 @@ export class ConveyorSystem {
         const peak = ramp > 0 ? Math.min(CONVEYOR.speed, length / ramp) : CONVEYOR.speed;
         const cruise = Math.max(0, length / peak - ramp);
         const { firstSlot, baseLevel } = grid.columns[exit];
-        return { exit, slot: firstSlot, slotId: slotIdOf(unitId, 0, baseLevel), path, turn, length, peak, cruise, runSec: cruise + 2 * ramp };
+        return { exit, slot: firstSlot, slotId: slotIdOf(unitId, 0, baseLevel), path, turn, climb, length, peak, cruise, runSec: cruise + 2 * ramp };
       });
-      const state: ConveyorState = { id: conveyor.id, phase: 'idle', boxId: null, progress: 0, running: false, direction: 1, travel: 0, presses: 0, accepted: 0 };
+      const { path } = routes[routes.length - 1];
+      const ride: BeltRide | null = profile && { y: profile.low, pitch: 0, dx: Math.sign(path[2] - path[0]), dz: Math.sign(path[3] - path[1]) };
+      const state: ConveyorState = {
+        id: conveyor.id,
+        phase: 'idle',
+        boxId: null,
+        progress: 0,
+        running: false,
+        direction: 1,
+        travel: 0,
+        presses: 0,
+        accepted: 0,
+        ...(ride ? { ride } : {}),
+      };
       this.states.push(state);
       this.belts.push({
         state,
@@ -201,6 +232,7 @@ export class ConveyorSystem {
         inputSlot: grid.columns[input].firstSlot,
         routes,
         rules: beltExitRulesOf(level, conveyor),
+        ride,
         route: routes[routes.length - 1],
         box: -1,
         elapsed: 0,
@@ -325,12 +357,15 @@ export class ConveyorSystem {
       const before = b.covered;
       b.covered = covered;
       const along = back ? length - covered : covered;
-      // The surface moves with the box along the belt: all the way on a straight run; into a side exit it eases to rest
+      // The surface moves with the box along the belt: all the way on a straight run, up a ramp or not; into a side exit it eases to rest
       // as the box turns off it (and, running back, picks up as it turns in).
       s.travel += turn ? beltTravel(turn, along) - beltTravel(turn, back ? length - before : before) : s.direction * (covered - before);
       s.progress = length > 0 ? along / length : back ? 0 : 1;
-      if (turn && along > turn.start) placeOnTurn(turn, along, boxes[b.box]);
-      else this.place(b.route, along, boxes[b.box]);
+      if (turn && along > turn.start) {
+        // Right past the crest its back still rocks over it (T3): it lies as far along the belt as it has gone.
+        if (b.ride) this.lieAt(b, b.ride, beltTravel(turn, along));
+        placeOnTurn(turn, along, boxes[b.box]);
+      } else this.place(b.route, b.ride ? this.lieAt(b, b.ride, along) : along, boxes[b.box]);
       if (turn && !back && before < turn.start && covered >= turn.start) host.diverted(i);
       if (b.elapsed < runSec) continue;
       const box = b.box;
@@ -363,6 +398,24 @@ export class ConveyorSystem {
     // Where the box is along its route: at the input going forward, at its exit going back.
     b.state.progress = direction > 0 ? 0 : 1;
     b.state.running = false;
+    if (b.ride) this.lieAt(b, b.ride, direction > 0 ? 0 : b.route.length);
+  }
+
+  /**
+   * How the box on belt `b` (one with a ramp) lies `along` its route, measured on the surface: its height and tilt
+   * written into `ride`; returns how far along the map that is.
+   */
+  private lieAt(b: Belt, ride: BeltRide, along: number): number {
+    const { climb } = b.route;
+    if (!climb) {
+      ride.y = slotFloorY(FLOOR_BELT_LEVEL);
+      ride.pitch = 0;
+      return along;
+    }
+    restOnSurface(climb, along, this.half, this.lie);
+    ride.y = this.lie.y;
+    ride.pitch = this.lie.angle;
+    return this.lie.u;
   }
 
   /** Distance covered `t` s into a run along route `b`: sine-eased up to its peak, a cruise, sine-eased down to rest. */
@@ -395,7 +448,8 @@ export class ConveyorSystem {
 }
 
 /**
- * The turn of a route whose path (world x, z of each cell centre, `length` cells long corner to corner) leaves the belt
+ * The turn of a route whose path (world x, z of each cell centre, `length` cells long corner to corner, up a ramp along
+ * the surface) leaves the belt
  * at its last cell but one: a quarter circle of CONVEYOR.turnRadius round that corner, from the belt's direction to the
  * exit's.
  */

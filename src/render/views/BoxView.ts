@@ -1,5 +1,5 @@
 import { Color, Euler, Group, Mesh, Quaternion, Vector3, type BufferGeometry, type MeshStandardMaterial, type Object3D } from 'three';
-import type { BoxState, ColorId } from '../../core/types';
+import type { BeltRide, BoxState, ColorId } from '../../core/types';
 import { damp, easeInOutSine, easeOutBack, easeOutCubic } from '../../core/math';
 import { GAME_CONFIG } from '../../config';
 import type { BoxPalette } from '../../themes/types';
@@ -75,6 +75,9 @@ export class BoxView {
   private readonly from = new Vector3();
   private readonly fromQuat = new Quaternion();
   private readonly restQuat = new Quaternion();
+  /** Riding a belt with a ramp (ConveyorState.ride): its turn without the ramp's tilt. */
+  private readonly flatQuat = new Quaternion();
+  private riding = false;
   private readonly pick = new OneShot(PICK_SEC);
   private readonly drop = new OneShot(DROP_GLIDE_SEC);
   private readonly settle = new OneShot(SETTLE_SEC);
@@ -168,7 +171,11 @@ export class BoxView {
     this.material.depthWrite = this.opacity >= 1;
   }
 
-  sync(state: BoxState, anchor: Object3D, isTarget: boolean, dt: number): void {
+  /**
+   * `ride`: how the box lies on the belt with a ramp that carries it (T1), null for any other box. The ride is drawn as
+   * the logic moves it, height, place and tilt together: easing any of them alone would sink the box into the ramp.
+   */
+  sync(state: BoxState, anchor: Object3D, isTarget: boolean, dt: number, ride: BeltRide | null = null): void {
     if (state.carried && (this.phase === 'rest' || this.phase === 'dropping')) this.beginPick();
     else if (!state.carried && (this.phase === 'picking' || this.phase === 'carried')) this.beginDrop(state);
 
@@ -214,6 +221,15 @@ export class BoxView {
         break;
       }
       case 'rest':
+        if (ride) {
+          if (!this.riding) this.flatQuat.copy(g.quaternion);
+          this.riding = true;
+          this.flatQuat.slerp(this.restQuat, 1 - Math.exp(-7 * dt));
+          g.position.set(state.pos.x, ride.y, state.pos.z);
+          g.quaternion.setFromAxisAngle(_target.set(-ride.dz, 0, ride.dx), ride.pitch).multiply(this.flatQuat);
+          break;
+        }
+        this.riding = false;
         g.position.x = damp(g.position.x, state.pos.x, 18, dt);
         g.position.z = damp(g.position.z, state.pos.z, 18, dt);
         g.position.y = damp(g.position.y, this.restY(state), 18, dt);

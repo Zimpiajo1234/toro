@@ -6,6 +6,7 @@
  * the one rule that says which exit a box takes (`beltRoute`). Validation, logic, the level solver and the render all
  * read a belt through these. Pure.
  */
+import { FLOOR_BELT_LEVEL } from './beltProfile';
 import type { CellPos, ConveyorExit, LevelConveyor, LevelData, LevelStorage, ZoneCriteria } from './types';
 import { cueOf, meets, type Sortable } from './sorting';
 import { storageOf } from './storage';
@@ -13,9 +14,10 @@ import { storageOf } from './storage';
 /**
  * The level a floor belt («suelo») runs at (docs/CONVEYOR.md, H1b): a table whose top is the floor of a rack's
  * level-1 slot, so a box set down on its input with the forks at level 1 (F, as at a rack) rides level into its end
- * exit. Its cells carry it as their `height`; its input and end exit stand there (their units' `baseLevel`).
+ * exit. Its cells carry it as their `height`; its input and end exit stand there (their units' `baseLevel`). The
+ * ceiling belt («techo», T1) runs one slot higher, at the end of a ramp (core/beltProfile: the surface between them).
  */
-export const FLOOR_BELT_LEVEL = 1;
+export { CEILING_BELT_LEVEL, FLOOR_BELT_LEVEL } from './beltProfile';
 
 /** A level's belts (none → an empty list), in the order of their inputs. */
 export function conveyorsOf(level: Pick<LevelData, 'conveyors'>): readonly LevelConveyor[] {
@@ -88,7 +90,8 @@ export function beltUnitsOf(
 
 /**
  * The levels a belt's input, end exit and side exits (in belt order) stand at: the height of the belt cell next to each
- * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL.
+ * (validateLevel gives their units that `baseLevel`). A floor belt: all on its table, FLOOR_BELT_LEVEL; with a ramp and a
+ * ceiling run (T1), the end exit up there, CEILING_BELT_LEVEL, and so is a side exit off its ceiling run (T3).
  */
 export function beltEndLevels(conveyor: Pick<LevelConveyor, 'cells' | 'exits'>): { input: number; output: number; exits: number[] } {
   const cells = conveyor.cells;
@@ -108,6 +111,45 @@ export function beltPathOf(level: Pick<LevelData, 'storage'>, conveyor: LevelCon
   const exit = side < 0 ? units.output : units.exits[side];
   const cells = side < 0 ? conveyor.cells : conveyor.cells.slice(0, sideExitsOf(conveyor)[side].cell + 1);
   return [{ x: units.input.x, z: units.input.z }, ...cells.map((c) => ({ x: c.x, z: c.z })), { x: exit.x, z: exit.z }];
+}
+
+/**
+ * What stands under a ceiling cell (docs/CONVEYOR.md T2): `floor` = plain floor, where a box may rest (on a zone or not);
+ * `belt` = a floor belt crossing under it; `exit` = a floor belt's side exit. Nothing else ever does (validateLevel).
+ */
+export type UnderCeiling = 'floor' | 'belt' | 'exit';
+
+/** A ceiling cell («techo») of a level's belts: its cell and what stands under it. */
+export interface CeilingCell extends CellPos {
+  readonly under: UnderCeiling;
+}
+
+/**
+ * Most boxes a floor cell under a ceiling run holds (T2). Its belly hangs at 1.455 and a load rides 0.34 over the stack
+ * level its forks stand at, 0.64 to a level: set down on the floor it tops out at 0.98, onto another box at 1.62, so only
+ * the floor itself fits (render/dims has the measures; render/storage/conveyorCeiling.test.ts holds this to them).
+ */
+export const UNDER_CEILING_STACK = 1;
+
+/**
+ * Every ceiling cell of the level (none → an empty list), belt by belt, from its input on: the one place that says which
+ * cells have something over them. Over plain floor the forklift's body never goes in, but its low forks reach in, empty
+ * or loaded; over a belt or its side exit the cell is as solid as they are. A ramp and the high exits, the end one and
+ * the side ones (T3), are none of these: solid down to the floor, for good.
+ */
+export function ceilingCellsOf(level: Pick<LevelData, 'conveyors' | 'storage'>): CeilingCell[] {
+  const belts = conveyorsOf(level);
+  const same = (a: CellPos) => (b: CellPos) => a.x === b.x && a.z === b.z;
+  return belts.flatMap((belt) =>
+    belt.cells
+      .filter((cell) => cell.piece === 'techo')
+      .map(({ x, z }): CeilingCell => {
+        const here = same({ x, z });
+        const crossed = belts.some((other) => other.cells.some((cell) => cell.piece !== 'techo' && here(cell)));
+        const exit = storageOf(level).some((unit) => unit.skin === 'beltOut' && here(unit));
+        return { x, z, under: crossed ? 'belt' : exit ? 'exit' : 'floor' };
+      }),
+  );
 }
 
 /** Index (in conveyorsOf) of the belt whose input or exit (its end one or a side one) is unit `unitId`, or -1. */

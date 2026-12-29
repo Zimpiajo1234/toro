@@ -396,15 +396,15 @@ Su fila dice `sound: 'wood'` (`audio.test.ts`):
   puerta norte, con las casillas de puerta (1,0) y (2,0) (su caja, en (1,-1) y (2,-1)), a la izquierda de R, y una
   barandilla a cada lado de la puerta con una planta detrás, en (0,0) y (3,0). Se carga desde esas casillas mirando al
   norte; la fila 1 (detrás de la puerta) queda libre. Columna 1: «azul» abajo y «■» encima; columna 2: «amarillo ✚» y
-  encima un nivel «libre» (sin escribir: `limit: 2`). La zona ▲ en (2,3), fuera de las filas de carga (la de la puerta y
+  encima un nivel «libre» (sin escribir: `limit: 2`). La zona ▲ en (1,4), fuera de las filas de carga (la de la puerta y
   la de detrás). El cartel va sobre la puerta.
-- Cajas del muelle: azul ✚ (6,1), amarillo ✚ (6,7) y el amarillo ■ cargado **abajo** en la columna 1 (su destino es el
+- Cajas del muelle: azul ✚ (11,2), amarillo ✚ (11,7) y el amarillo ■ cargado **abajo** en la columna 1 (su destino es el
   nivel de encima: se aparca, en el suelo o en el nivel libre de la columna 2 una vez cargado su amarillo ✚; entra el
   azul ✚, queda fijo, y el amarillo ■ va encima de él). Trampas del camión: el azul ▲ y el azul ■ encajan en «azul» (y
   el azul ■ en «■»), pero no brillan: zumban y se pueden sacar.
-- Medido: 15 movimientos (exacto; 14 hasta que llegó la cinta, docs/CONVEYOR.md, con una caja más; aparcar en el
+- Medido: 16 movimientos (exacto; 14 hasta que llegaron las dos cintas, docs/CONVEYOR.md, con una caja más cada una; aparcar en el
   nivel libre o en el suelo es un movimiento igual), extra 2 (el cambio de las mentas y la carga equivocada), `camion` 4
-  (3 con pista, 1 libre). El piloto, a 60 y 20 fps, pulsa F / V una vez en el camión (7 en las estanterías) y saca
+  (3 con pista, 1 libre). El piloto, a 60 y 20 fps, pulsa F / V una vez en el camión (9 en las estanterías) y saca
   marcha atrás la carga equivocada (`benchmarkPlayable.test.ts`).
 
 ## Ajustes

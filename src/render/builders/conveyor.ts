@@ -1,10 +1,11 @@
-import { BufferAttribute, BufferGeometry, Path, Shape, ShapeGeometry, Vector2 } from 'three';
+import { BufferAttribute, BufferGeometry, CylinderGeometry, Path, Shape, ShapeGeometry, Vector2 } from 'three';
+import { beltProfileOf, surfaceAt, type BeltProfile, type SurfacePoint } from '../../core/beltProfile';
 import { sideExitsOf } from '../../core/conveyors';
 import { FACING_X, FACING_Z } from '../../core/racks';
 import { BASE_GUARD, storageOf } from '../../core/storage';
 import { cellToWorld, type Facing, type LevelConveyor, type LevelData, type LevelStorage } from '../../core/types';
 import type { Theme } from '../../themes/types';
-import { rackSlotY } from '../dims';
+import { DIORAMA, rackSlotY } from '../dims';
 import { PartList, type Placement } from '../paint';
 import { extrudedShapeGeometry, roundedRectPoints, roundedRectShape } from '../shapes';
 import { buildCueFace, buildGlowFrameGeometry, rectRingShape, type CueDims, type CueLook, type GlowFrameDims } from './rack';
@@ -26,6 +27,12 @@ import { buildCueFace, buildGlowFrameGeometry, rectRingShape, type CueDims, type
  * stops along that cell. Its button (H2b), on a floor cell of its own next to the input, is the input's pad again, on the
  * floor, with a cream back arrow on it («un slot en el suelo con un icono de flecha hacia atrás… del mismo color que la
  * base A»): A and its button read as one. Round it, a halo of its light on the floor (H2c), lit by views/ConveyorView.
+ *
+ * With a ramp (T1) the same table goes on up it: the same top, band and rails along the surface of core/beltProfile, on
+ * the same closed base, now a wedge («rampa»), one piece with the table before it. From its crest on, the ceiling run
+ * («techo») and the high end exit are only that thin top, with nothing under it: they hang from thin rods in pairs at
+ * their sides («unos pitotes que van enganchados al techo por los laterales»), cut where the diorama's walls are. A side
+ * exit off that run (T3) is a tray of the same thin top beside it, hung from a pair of rods of its own.
  */
 
 /**
@@ -51,6 +58,20 @@ export const BELT = {
   /** The input's pad on the table top: a rounded square, just inside its side guards. */
   pad: { half: 0.43, radius: 0.08 },
 } as const;
+
+/**
+ * The rods a ceiling run hangs from (T1; buildBeltRods, belt-local): thin round bars in pairs, one on each side of the
+ * belt just outside its top's edges, at the middle of every cell past the ramp's crest, the high exit's too: one cell
+ * apart, and never at a corner, where from every camera turn the nearest one would cross the exit's cue. Where a side exit
+ * opens off the run (T3) there is none on that side, for the box turns off there: its tray hangs from its own pair, at the
+ * middle of its two sides. They reach from the top's underside, never lower, up to where the
+ * diorama is cut, the top of its walls: no ceiling is drawn, so each ends there in a small round cap, like a fixing
+ * plate.
+ */
+export const BELT_ROD = { radius: 0.013, x: 0.484, top: DIORAMA.wallHeight, cap: { radius: 0.045, height: 0.018 }, sides: 8 } as const;
+
+/** Straight pieces each rounded end of a ramp is drawn in: they stay within half a thousandth of a cell of the curve. */
+const RAMP_SEGMENTS = 8;
 
 /**
  * The closed side guards of a belt's input (buildBeltGuards, slot-local, heights over the table top): solid panels on
@@ -168,16 +189,23 @@ export function beltTopY(level: number): number {
   return rackSlotY(level);
 }
 
-/** A tray beside the belt (H3, a side exit): the belt-local z of the belt cell it opens onto, and its side of it (the sign of x). */
+/**
+ * A tray beside the belt (H3, a side exit): its unit, the belt-local z of the belt cell it opens onto, its side of it (the
+ * sign of x) and whether it stands up beside the ceiling run (T3).
+ */
 export interface BeltTray {
+  readonly unit: string;
   readonly z: number;
   readonly side: 1 | -1;
+  readonly high: boolean;
 }
 
 /** Where a belt lies, belt-local → world, how many belt cells it has and the trays of its side exits. */
 export interface BeltPlacement extends Placement {
   readonly cells: number;
   readonly trays: readonly BeltTray[];
+  /** The surface of a belt with a ramp (T1; core/beltProfile, its `u` the belt-local z), or null: level all the way. */
+  readonly profile: BeltProfile | null;
 }
 
 /** The yaw turning belt-local +z (toward the end exit) along a belt that runs from its input toward `facing`'s opposite. */
@@ -198,9 +226,9 @@ export function beltPlacement(conveyor: LevelConveyor, input: Pick<LevelStorage,
     const beside = conveyor.cells[cell];
     if (!exit || !beside) return [];
     // Belt-local +x is (dz, −dx) in the world.
-    return [{ z: cell + 1, side: (exit.x - beside.x) * dz - (exit.z - beside.z) * dx > 0 ? 1 : -1 }];
+    return [{ unit, high: beside.piece === 'techo', z: cell + 1, side: (exit.x - beside.x) * dz - (exit.z - beside.z) * dx > 0 ? 1 : -1 }];
   });
-  return { x: at.x, z: at.z, ry: beltYaw(dx, dz), cells: conveyor.cells.length, trays };
+  return { x: at.x, z: at.z, ry: beltYaw(dx, dz), cells: conveyor.cells.length, trays, profile: beltProfileOf(conveyor.cells) };
 }
 
 /**
@@ -208,57 +236,238 @@ export function beltPlacement(conveyor: LevelConveyor, input: Pick<LevelStorage,
  * end exit's back, on its closed base: one solid block from the floor up to the slab, its side walls all round in a
  * soft near-black (Theme.conveyor.side), BELT.base.inset inside the slab's edges. No legs: it occupies its cells, and
  * below its top the forks meet its face (docs/STORAGE.md «Nivel base»). A side exit's tray (H3) is a stretch of the same
- * slab and base out from the belt's side to the far edge of its cell. Plain: no rollers, no clutter.
+ * slab and base out from the belt's side to the far edge of its cell (a high one, T3, is its unit's own: buildHighTrayTable).
+ * Plain: no rollers, no clutter. With a ramp (T1) it ends flush at the ramp's foot, where buildRampTable takes it on.
  */
 export function buildBeltTable(placement: BeltPlacement, top: number, theme: Theme): BufferGeometry {
   const c = theme.conveyor;
   const local = new PartList();
   const z0 = -0.5 + BELT.endGap;
-  const z1 = placement.cells + 1.5 - BELT.endGap;
+  const ramp = placement.profile;
+  const z1 = ramp ? ramp.foot : placement.cells + 1.5 - BELT.endGap;
   const under = top - BELT.skin - BELT.slab;
   const i = BELT.base.inset;
   local.block(c.top, -BELT.halfW, BELT.halfW, under, top - BELT.skin, z0, z1);
-  local.block(c.side, -BELT.halfW + i, BELT.halfW - i, 0, under, z0 + i, z1 - i);
-  for (const { z, side } of placement.trays) {
-    // From the belt's side (x = halfW) to the far edge of the next cell.
-    const out = 1.5 - BELT.endGap;
-    const slab = [side * BELT.halfW, side * out].sort((a, b) => a - b);
-    const base = [side * (BELT.halfW - i), side * (out - i)].sort((a, b) => a - b);
-    local.block(c.top, slab[0], slab[1], under, top - BELT.skin, z - BELT.halfW, z + BELT.halfW);
+  local.block(c.side, -BELT.halfW + i, BELT.halfW - i, 0, under, z0 + i, ramp ? z1 : z1 - i);
+  for (const tray of placement.trays) {
+    if (tray.high) continue;
+    const { z, side } = tray;
+    const base = [side * (BELT.halfW - i), side * (TRAY_OUT - i)].sort((a, b) => a - b);
+    traySlab(local, tray, under, top - BELT.skin, theme);
     local.block(c.side, base[0], base[1], 0, under, z - BELT.halfW + i, z + BELT.halfW - i);
   }
   return new PartList().append(local, placement).build();
 }
 
+/** Belt-local |x| of a tray's outer edge: the far edge of the cell beside the belt, BELT.endGap short of it. */
+const TRAY_OUT = 1.5 - BELT.endGap;
+
+/** The slab of a side exit's tray (H3), belt-local: from the belt's side to its outer edge. */
+function traySlab(local: PartList, { z, side }: BeltTray, y0: number, y1: number, theme: Theme): PartList {
+  const [x0, x1] = [side * BELT.halfW, side * TRAY_OUT].sort((a, b) => a - b);
+  return local.block(theme.conveyor.top, x0, x1, y0, y1, z - BELT.halfW, z + BELT.halfW);
+}
+
 /**
- * The band of a belt, in world space: its light-grey rubber over its cells, from the input's edge to the end exit's,
- * its surface at `top`, and the two fine rails along its sides (the stripes are views/ConveyorView's: they move). A rail
- * stops along the cells a side exit opens onto (H3), the whole cell: the box turning off clears its ends
- * (logic/conveyor CONVEYOR.turnRadius).
+ * The two fine rails along a level stretch of band whose surface is at `top`, belt-local from `z0` to `z1`: each stops
+ * along the whole cell a tray of `trays` (in belt order) opens onto on its side.
  */
-export function buildBeltBand(placement: BeltPlacement, top: number, theme: Theme): BufferGeometry {
-  const c = theme.conveyor;
-  const local = new PartList();
-  const z0 = 0.5;
-  const z1 = placement.cells + 0.5;
-  const outer = BELT.band + BELT.edge.width;
-  local.block(c.belt, -BELT.band, BELT.band, top - BELT.skin, top, z0, z1);
+function addRails(local: PartList, trays: readonly BeltTray[], top: number, z0: number, z1: number, theme: Theme): void {
   for (const side of [-1, 1]) {
     const a = side * BELT.band;
-    const b = side * outer;
+    const b = side * (BELT.band + BELT.edge.width);
     let from = z0;
     const rail = (to: number) => {
-      if (to > from) local.block(c.edge, Math.min(a, b), Math.max(a, b), top - BELT.skin, top + BELT.edge.height, from, to);
+      if (to > from) local.block(theme.conveyor.edge, Math.min(a, b), Math.max(a, b), top - BELT.skin, top + BELT.edge.height, from, to);
     };
-    // The trays come in belt order.
-    for (const tray of placement.trays) {
+    for (const tray of trays) {
       if (tray.side !== side) continue;
       rail(tray.z - 0.5);
       from = tray.z + 0.5;
     }
     rail(z1);
   }
+}
+
+/**
+ * The band of a belt, in world space: its light-grey rubber over its cells, from the input's edge to the end exit's,
+ * its surface at `top`, and the two fine rails along its sides (the stripes are views/ConveyorView's: they move). A rail
+ * stops along the cells a side exit opens onto (H3), the whole cell: the box turning off clears its ends
+ * (logic/conveyor CONVEYOR.turnRadius). With a ramp (T1), only over the cells before it (none: an empty geometry).
+ */
+export function buildBeltBand(placement: BeltPlacement, top: number, theme: Theme): BufferGeometry {
+  const c = theme.conveyor;
+  const local = new PartList();
+  const z0 = 0.5;
+  const z1 = placement.profile ? placement.profile.foot : placement.cells + 0.5;
+  if (z1 > z0) local.block(c.belt, -BELT.band, BELT.band, top - BELT.skin, top, z0, z1);
+  addRails(local, placement.trays.filter((tray) => !tray.high), top, z0, z1, theme);
   return new PartList().append(local, placement).build();
+}
+
+/**
+ * The table of a ramp (T1), in world space, from its foot to its crest: buildBeltTable's slab bent along the surface, on
+ * the same closed base, a wedge from the floor up to it, as wide and as dark: one piece with the table before it. Only
+ * its far end, open under the ceiling run, stands BELT.base.inset inside the slab's edge.
+ */
+export function buildRampTable(placement: BeltPlacement, theme: Theme): BufferGeometry {
+  const c = theme.conveyor;
+  const local = new PartList();
+  const points = rampPoints(placement);
+  const i = BELT.base.inset;
+  const under = BELT.skin + BELT.slab;
+  local.add(sweep(-BELT.halfW, BELT.halfW, points.map((p) => offset(p, -under)), points.map((p) => offset(p, -BELT.skin))), c.top);
+  const roof = points.map((p) => offset(p, -under));
+  const last = roof[roof.length - 1];
+  last.z -= i;
+  local.add(sweep(-BELT.halfW + i, BELT.halfW - i, roof.map((p) => ({ z: p.z, y: 0, nz: 0, ny: 1 })), roof), c.side);
+  return new PartList().append(local, placement).build();
+}
+
+/** The band and the two rails of a ramp (T1), in world space: buildBeltBand's bent along the surface. */
+export function buildRampBand(placement: BeltPlacement, theme: Theme): BufferGeometry {
+  const c = theme.conveyor;
+  const local = new PartList();
+  const points = rampPoints(placement);
+  const low = points.map((p) => offset(p, -BELT.skin));
+  local.add(sweep(-BELT.band, BELT.band, low, points.map((p) => offset(p, 0))), c.belt);
+  const rail = points.map((p) => offset(p, BELT.edge.height));
+  const outer = BELT.band + BELT.edge.width;
+  local.add(sweep(-outer, -BELT.band, low, rail), c.edge);
+  local.add(sweep(BELT.band, outer, low, rail), c.edge);
+  return new PartList().append(local, placement).build();
+}
+
+/** The thin top of a ceiling run (T1), in world space, from the ramp's crest to the high exit: nothing under it. */
+export function buildCeilingTable(placement: BeltPlacement, theme: Theme): BufferGeometry {
+  const { crestU, high } = profileOf(placement);
+  const local = new PartList().block(theme.conveyor.top, -BELT.halfW, BELT.halfW, ceilingUnderside(high), high - BELT.skin, crestU, placement.cells + 0.5);
+  return new PartList().append(local, placement).build();
+}
+
+/** The band and the two rails of a ceiling run (T1), in world space; a rail opens onto a high side exit (T3) as a low one's does. */
+export function buildCeilingBand(placement: BeltPlacement, theme: Theme): BufferGeometry {
+  const { crestU, high } = profileOf(placement);
+  const z1 = placement.cells + 0.5;
+  const local = new PartList().block(theme.conveyor.belt, -BELT.band, BELT.band, high - BELT.skin, high, crestU, z1);
+  addRails(local, placement.trays.filter((tray) => tray.high), high, crestU, z1, theme);
+  return new PartList().append(local, placement).build();
+}
+
+/** The thin top of a high end exit (T1), in world space, under its deck: the ceiling run's last stretch. */
+export function buildHighExitTable(placement: BeltPlacement, theme: Theme): BufferGeometry {
+  const { high } = profileOf(placement);
+  const z0 = placement.cells + 0.5;
+  const local = new PartList().block(theme.conveyor.top, -BELT.halfW, BELT.halfW, ceilingUnderside(high), high - BELT.skin, z0, z0 + 1 - BELT.endGap);
+  return new PartList().append(local, placement).build();
+}
+
+/** The thin top of a high side exit (T3), in world space, under its deck: a tray beside the ceiling run, nothing under it. */
+export function buildHighTrayTable(placement: BeltPlacement, tray: BeltTray, theme: Theme): BufferGeometry {
+  const { high } = profileOf(placement);
+  return new PartList().append(traySlab(new PartList(), tray, ceilingUnderside(high), high - BELT.skin, theme), placement).build();
+}
+
+/** World y of the lowest point of a ceiling run whose surface is at `top`: a box riding a floor belt passes under it. */
+export function ceilingUnderside(top: number): number {
+  return top - BELT.skin - BELT.slab;
+}
+
+/**
+ * The belt-local z of the pairs of rods (BELT_ROD) of a belt with a ramp, one per cell: `run` those of its ceiling run,
+ * `exit` that of its high end exit.
+ */
+export function beltRodsAt(placement: BeltPlacement): { run: number[]; exit: number[] } {
+  const { crestU } = profileOf(placement);
+  const run: number[] = [];
+  for (let z = crestU + 0.5; z < placement.cells + 0.5; z++) run.push(z);
+  return { run, exit: [placement.cells + 1] };
+}
+
+/** Pairs of rods (BELT_ROD) at the belt-local `zs`, in world space, less the ones where a high side exit opens (T3). */
+export function buildBeltRods(placement: BeltPlacement, zs: readonly number[], theme: Theme): BufferGeometry {
+  const opens = (z: number, side: number) => placement.trays.some((tray) => tray.high && tray.z === z && tray.side === side);
+  return rodsAt(placement, zs.flatMap((z) => [-1, 1].filter((side) => !opens(z, side)).map((side) => ({ x: side * BELT_ROD.x, z }))), theme);
+}
+
+/** The pair of rods a high side exit (T3) hangs from, in world space: outside the middle of its tray's two sides. */
+export function buildTrayRods(placement: BeltPlacement, { z, side }: BeltTray, theme: Theme): BufferGeometry {
+  return rodsAt(placement, [-1, 1].map((end) => ({ x: side, z: z + end * BELT_ROD.x })), theme);
+}
+
+/** A rod (BELT_ROD) at each belt-local point of `posts`, in world space. */
+function rodsAt(placement: BeltPlacement, posts: readonly { x: number; z: number }[], theme: Theme): BufferGeometry {
+  const R = BELT_ROD;
+  const from = ceilingUnderside(profileOf(placement).high);
+  const local = new PartList();
+  for (const { x, z } of posts) {
+    local.add(new CylinderGeometry(R.radius, R.radius, R.top - from, R.sides, 1), theme.conveyor.side, { x, y: (R.top + from) / 2, z });
+    local.add(new CylinderGeometry(R.cap.radius, R.cap.radius, R.cap.height, R.sides * 2, 1), theme.conveyor.side, { x, y: R.top - R.cap.height / 2, z });
+  }
+  return new PartList().append(local, placement).build();
+}
+
+function profileOf(placement: BeltPlacement): BeltProfile {
+  if (!placement.profile) throw new Error('a level belt has no ramp nor ceiling run');
+  return placement.profile;
+}
+
+/** The points a ramp is drawn through, from its foot to its crest. */
+function rampPoints(placement: BeltPlacement): SurfacePoint[] {
+  const p = profileOf(placement);
+  const out: SurfacePoint[] = [];
+  const at = (s: number) => {
+    const point = { u: 0, y: 0, angle: 0 };
+    surfaceAt(p, s, point);
+    out.push(point);
+  };
+  for (let i = 0; i <= RAMP_SEGMENTS; i++) at(p.foot + (p.arc * i) / RAMP_SEGMENTS);
+  for (let i = RAMP_SEGMENTS; i >= 0; i--) at(p.crestS - (p.arc * i) / RAMP_SEGMENTS);
+  return out;
+}
+
+/** A point of a swept profile (belt-local z, y) and the normal of the surface through it. */
+interface ProfilePoint {
+  z: number;
+  y: number;
+  nz: number;
+  ny: number;
+}
+
+/** The point `d` off the surface at `p`, square to it. */
+function offset(p: SurfacePoint, d: number): ProfilePoint {
+  const nz = -Math.sin(p.angle);
+  const ny = Math.cos(p.angle);
+  return { z: p.u + d * nz, y: p.y + d * ny, nz, ny };
+}
+
+/** A closed solid from `x0` to `x1` between two lines of matching points, `low` and `high`, smooth along them. */
+function sweep(x0: number, x1: number, low: readonly ProfilePoint[], high: readonly ProfilePoint[]): BufferGeometry {
+  const positions: number[] = [];
+  const normals: number[] = [];
+  type Corner = readonly [x: number, p: ProfilePoint, nx: number, ny: number, nz: number];
+  const quad = (a: Corner, b: Corner, c: Corner, d: Corner) => {
+    for (const [x, p, nx, ny, nz] of [a, b, c, a, c, d]) {
+      positions.push(x, p.y, p.z);
+      normals.push(nx, ny, nz);
+    }
+  };
+  for (let i = 1; i < high.length; i++) {
+    const [h0, h1, l0, l1] = [high[i - 1], high[i], low[i - 1], low[i]];
+    quad([x0, h0, 0, h0.ny, h0.nz], [x0, h1, 0, h1.ny, h1.nz], [x1, h1, 0, h1.ny, h1.nz], [x1, h0, 0, h0.ny, h0.nz]);
+    quad([x0, l0, 0, -l0.ny, -l0.nz], [x1, l0, 0, -l0.ny, -l0.nz], [x1, l1, 0, -l1.ny, -l1.nz], [x0, l1, 0, -l1.ny, -l1.nz]);
+    quad([x1, l0, 1, 0, 0], [x1, h0, 1, 0, 0], [x1, h1, 1, 0, 0], [x1, l1, 1, 0, 0]);
+    quad([x0, l0, -1, 0, 0], [x0, l1, -1, 0, 0], [x0, h1, -1, 0, 0], [x0, h0, -1, 0, 0]);
+  }
+  // Its two ends (level there: square to z).
+  const [l, h] = [low[0], high[0]];
+  quad([x0, l, 0, 0, -1], [x0, h, 0, 0, -1], [x1, h, 0, 0, -1], [x1, l, 0, 0, -1]);
+  const [m, n] = [low[low.length - 1], high[high.length - 1]];
+  quad([x0, m, 0, 0, 1], [x1, m, 0, 0, 1], [x1, n, 0, 0, 1], [x0, n, 0, 0, 1]);
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geo.setAttribute('normal', new BufferAttribute(new Float32Array(normals), 3));
+  return geo;
 }
 
 /** A belt's input pad, in world space: a rounded square in its identity colour on the table top, its top at `top`. */

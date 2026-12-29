@@ -1,5 +1,5 @@
 import { STORAGE_SKINS, storageColumnsOf } from '../core/storage';
-import { conveyorsOf } from '../core/conveyors';
+import { UNDER_CEILING_STACK, ceilingCellsOf, conveyorsOf } from '../core/conveyors';
 import type { CellPos, Facing, LevelData, StorageAccess, StorageSkin, StorageSupport } from '../core/types';
 
 const EMPTY: readonly number[] = Object.freeze([]);
@@ -67,6 +67,17 @@ export class LevelGrid {
   /** 1 = shelf, plant, storage column inside the map or belt cell (a dock's door cells are plain floor). */
   private readonly blocked: Uint8Array;
   /**
+   * 1 = plain floor under a ceiling run (docs/CONVEYOR.md T2; its cell is `blocked` too: the body never goes in): the
+   * low forks set boxes down there and take them out, UNDER_CEILING_STACK high at most.
+   */
+  private readonly low: Uint8Array;
+  /**
+   * 1 = floor no box is set down on, in a level with a ceiling run: the low forks reach over cells the body never enters,
+   * so a box could end up where nothing gets it out. Those are the floor the forklift cannot drive to, and the low cells
+   * with none of it (a button's pad apart: the action presses it there) on their four sides. See shutCells.
+   */
+  private readonly shut: Uint8Array;
+  /**
    * Per cell: the belt (level.conveyors index) whose button pad is there (docs/CONVEYOR.md H2b), or -1. Floor the
    * forklift drives over, where no box is ever set down (canTakeBox).
    */
@@ -94,6 +105,8 @@ export class LevelGrid {
     this.depth = depth;
     this.stackLimit = level.stackLimit ?? 1;
     this.blocked = new Uint8Array(width * depth);
+    this.low = new Uint8Array(width * depth);
+    this.shut = new Uint8Array(width * depth);
     this.pads = new Int16Array(width * depth).fill(-1);
     this.stacks = Array.from({ length: width * depth }, () => []);
     this.zones = new Int32Array(width * depth).fill(-1);
@@ -142,6 +155,8 @@ export class LevelGrid {
       for (const cell of belt.cells) if (this.inBounds(cell.x, cell.z)) this.blocked[this.index(cell.x, cell.z)] = 1;
       if (belt.button && this.inBounds(belt.button.x, belt.button.z)) this.pads[this.index(belt.button.x, belt.button.z)] = b;
     });
+    for (const c of ceilingCellsOf(level)) if (c.under === 'floor' && this.inBounds(c.x, c.z)) this.low[this.index(c.x, c.z)] = 1;
+    if (this.low.includes(1)) this.shutCells(level.forklift.x, level.forklift.z);
     this.columnStacks = columns.map(() => []);
     level.zones.forEach((zone, i) => (this.zones[this.index(zone.x, zone.z)] = i));
     // Boxes sharing a floor cell are listed bottom → top; a box stored in a column (a rack cell, a truck's bed cell
@@ -154,6 +169,31 @@ export class LevelGrid {
         else this.columnStacks[c][box.level - column.baseLevel] = i;
       } else this.stacks[this.index(box.x, box.z)].push(i);
     });
+  }
+
+  /** Fills `shut` from the floor the body can drive to from its start, boxes aside (they can be moved). */
+  private shutCells(startX: number, startZ: number): void {
+    const { width, depth } = this;
+    const reached = new Uint8Array(width * depth);
+    const open: { x: number; z: number }[] = [{ x: startX, z: startZ }];
+    reached[this.index(startX, startZ)] = 1;
+    const sides = (x: number, z: number) =>
+      [{ x: x - 1, z }, { x: x + 1, z }, { x, z: z - 1 }, { x, z: z + 1 }].filter((c) => this.inBounds(c.x, c.z));
+    for (let cell = open.pop(); cell; cell = open.pop())
+      for (const c of sides(cell.x, cell.z)) {
+        const i = this.index(c.x, c.z);
+        if (reached[i] || this.blocked[i]) continue;
+        reached[i] = 1;
+        open.push(c);
+      }
+    for (let x = 0; x < width; x++)
+      for (let z = 0; z < depth; z++) {
+        const i = this.index(x, z);
+        const workable = this.low[i]
+          ? sides(x, z).some((c) => reached[this.index(c.x, c.z)] && this.pads[this.index(c.x, c.z)] < 0)
+          : reached[i] || this.blocked[i];
+        if (!workable) this.shut[i] = 1;
+      }
   }
 
   inBounds(x: number, z: number): boolean {
@@ -175,12 +215,19 @@ export class LevelGrid {
   /**
    * Floor cell (no shelf / plant / storage column), either empty or holding a stack with room for one more box. A
    * storage column never is one: it is loaded from its front only (Interaction, GameState: the aimed column); nor is a
-   * belt's button pad (H2b: no box is ever set down there).
+   * belt's button pad (H2b: no box is ever set down there). The floor under a ceiling run is one too, for one box (T2:
+   * isLow; Interaction asks for the forks down), unless nothing could get it out again (`shut`).
    */
   canTakeBox(x: number, z: number): boolean {
     if (!this.inBounds(x, z)) return false;
     const i = this.index(x, z);
-    return this.blocked[i] === 0 && this.pads[i] < 0 && this.stacks[i].length < this.stackLimit;
+    if (this.shut[i] === 1) return false;
+    return (this.blocked[i] === 0 || this.low[i] === 1) && this.pads[i] < 0 && this.stacks[i].length < this.capacity(x, z);
+  }
+
+  /** Plain floor under a ceiling run (docs/CONVEYOR.md T2): boxes go in and out under it, with the forks down. */
+  isLow(x: number, z: number): boolean {
+    return this.inBounds(x, z) && this.low[this.index(x, z)] === 1;
   }
 
   /** The belt (level.conveyors index) whose button pad is on this cell (docs/CONVEYOR.md H2b), or -1. */
@@ -188,10 +235,11 @@ export class LevelGrid {
     return this.inBounds(x, z) ? this.pads[this.index(x, z)] : -1;
   }
 
-  /** Most boxes the cell's stack may hold: a stack column's levels, else the level's stack limit. */
+  /** Most boxes the cell's stack may hold: a stack column's levels, what fits under a ceiling run, else the stack limit. */
   capacity(x: number, z: number): number {
     const c = this.columnAt(x, z);
-    return c >= 0 && this.columns[c].support === 'stack' ? this.columns[c].levels : this.stackLimit;
+    if (c >= 0 && this.columns[c].support === 'stack') return this.columns[c].levels;
+    return this.isLow(x, z) ? Math.min(this.stackLimit, UNDER_CEILING_STACK) : this.stackLimit;
   }
 
   /** Storage column on this cell (a map cell, or one beyond a wall outside the map), or -1. */

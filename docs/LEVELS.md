@@ -104,7 +104,8 @@ hueco       = ("libre" | color [símbolo] | símbolo) [ "+" caja ]
 camión      = ("camión" ["muelle"] | "muelle") ("norte" | "oeste") [id] ":" niveles { "|" niveles }   (1 a 3 columnas)
 niveles     = nivel { "/" nivel }                                         (de abajo arriba, 1 o 2 niveles)
 nivel       = ("libre" | color [símbolo] | símbolo) [ "+" caja ]          («libre», solo encima de las pistas)
-cinta       = "cinta" ["suelo" | "rampa" | "techo"]                       (una casilla de cinta; hoy solo la de suelo)
+cinta       = "cinta" ["suelo" | "rampa" | "techo"]                       (una casilla de cinta; sin pieza, la de suelo)
+            | "cinta techo" "+" (caja | zona ["+" caja] | cinta de suelo | salida lateral)   (lo que hay debajo del techo)
             | "cinta entrada" [id]                                        (su entrada A: «libre»)
             | "cinta final" [id] ":" ("libre" | color [símbolo] | símbolo) (su salida final B)
             | "cinta salida" [id] ":" (color [símbolo] | símbolo)         (una salida lateral, pegada a un lado de la cinta)
@@ -139,7 +140,10 @@ id          = "(" texto sin espacios ")"
 | `T = camión muelle norte: azul \| coral ◆ / libre` | camión de 2 columnas; con `limit: 2` cada columna llega sola a 2 niveles (`min(2, limit)`), así que las dos llevan un «libre» arriba, escrito o no (el formateador no escribe los «libre» de arriba sin caja) |
 | `R = estantería frente oeste: azul ● / libre \| menta` | 2 columnas (el carácter en 2 casillas de una columna del mapa), separadas por `\|` |
 | `A = cinta entrada` · `~ = cinta` · `B = cinta final: coral ✚` | una **cinta transportadora**: en el mapa, `A~~B` en línea recta (de A a B; una fila o una columna); lo que se deja en A viaja solo hasta B, que pide «coral ✚» |
-| `E = cinta salida: azul` | una **salida lateral** de la cinta, en una casilla pegada a un lado de una casilla `~`: la caja sale por la primera libre cuya pista encaja, en orden de cinta, y si no hay ninguna sigue hasta B; con el id de su cinta (`cinta salida (c2): azul`) si toca dos |
+| `/ = cinta rampa` · `- = cinta techo` | una cinta que **sube**: en el mapa, `A~//--B` en línea recta; suelo (o nada), una rampa de 2 casillas y al menos una de techo; B queda en alto, a nivel 2 |
+| `c = cinta techo + caja coral` · `2 = cinta techo + zona menta` | lo que hay en el **suelo bajo una cinta de techo**: una caja, una zona (o las dos). La carretilla no cabe, pero llega con la horquilla baja; nunca más de una caja |
+| `% = cinta techo + cinta` | un **cruce**: una cinta de suelo pasa por debajo de una de techo, de lado a lado (`G--%-//D` en una fila y `B`, `%`, `A` en una columna); también `E = cinta techo + cinta salida: azul` |
+| `E = cinta salida: azul` | una **salida lateral** de la cinta, en una casilla pegada a un lado de una casilla `~` o, en alto, de una `-` (nunca de la rampa): la caja sale por la primera libre cuya pista encaja, en orden de cinta, y si no hay ninguna sigue hasta B; con el id de su cinta (`cinta salida (c2): azul`) si toca dos |
 | `o = cinta botón` | el **botón** de la cinta, una almohadilla en el suelo en una casilla junto a A (`oA~~B`): la carretilla se sube a ella, Espacio lo pulsa y devuelve a A la última caja mal puesta (0 movimientos); con varias cintas, `o = cinta botón (c2)` |
 
 Estanterías almacenables y camiones son dos aspectos del mismo almacenaje (docs/STORAGE.md: sus reglas comunes, entre
@@ -175,14 +179,17 @@ almacenable que no dé a la puerta). Si la tirada llega a un rincón del almacé
 puertas pegadas no valen: entre ellas va al menos una casilla con un obstáculo. Así al camión solo se llega de frente,
 desde la fila (o columna) de detrás de la puerta. Ejemplo: `0 .pTTp...` (la puerta en 2–3, plantas en 1 y 4).
 
-Las **cintas transportadoras** (`docs/CONVEYOR.md`, gramática completa allí; hoy la cinta recta del suelo, una mesa a
+Las **cintas transportadoras** (`docs/CONVEYOR.md`, gramática completa allí; la del suelo es una mesa a
 la altura del nivel 1 de una estantería: la altura no se escribe) son una tirada recta: su entrada (`cinta entrada`),
 al menos una casilla de cinta (`cinta`, `~` en la forma canónica) y su salida final (`cinta final: pista`), seguidas en
 una fila o una columna. La entrada es «libre» y se carga de frente desde el lado contrario a la cinta, como el hueco
 de nivel 1 de una estantería (con F); la carretilla nunca trabaja en la salida final, el último tramo de la mesa: una
 caja dejada en la entrada viaja sola hasta ella (si está libre; si no, se queda en la entrada). La salida final con
-pista es un objetivo más del reparto único. Puede llevar **salidas laterales** (`cinta salida: pista`; nunca «libre»),
-cada una pegada a un lado de una casilla de cinta y como mucho una por casilla, también objetivos: la caja sale por la
+pista es un objetivo más del reparto único. Una cinta también puede **subir**: tras sus casillas de suelo (o ninguna), una
+rampa de 2 casillas (`cinta rampa`) y una o más de techo (`cinta techo`), hasta una salida final a nivel 2; nunca vuelve
+a bajar. En el suelo bajo sus casillas de techo cabe **una caja** o una zona, a las que se llega con la horquilla baja, o
+una cinta de suelo que la cruza; bajo la rampa y las salidas en alto, nada. Puede llevar **salidas laterales** (`cinta salida: pista`; nunca «libre»),
+cada una pegada a un lado de una casilla de cinta de suelo o de techo (en alto, a nivel 2), nunca de la rampa, y como mucho una por casilla, también objetivos: la caja sale por la
 primera libre cuya pista **encaja** (aunque no sea la suya) y, si no hay ninguna, sigue hasta la final. Cinta, entrada y salidas son obstáculos, y la cinta empieza vacía. Ids:
 cintas `c1, c2…` (o `(id)` en una de sus puntas), entradas `e1…`, salidas `s1…`. Su **botón** (`cinta botón`, como
 mucho uno por cinta; con varias cintas lleva el id de la suya) va en una casilla propia junto a la entrada: es una
@@ -200,6 +207,8 @@ salida ya no vuelve.
 - **Ids de cajas y zonas**: si no pones `(id)`, se numeran `b1, b2…` y `z1, z2…` en el orden de la leyenda (dentro
   de una entrada, en el orden de sus caracteres; un carácter usado en varias casillas, en orden de lectura; en una
   pila, de abajo arriba). El juego no depende de esos ids; los tiempos guardados dependen del id del **nivel**.
+- **Margen de las cintas** (diseño, no lo comprueba el validador): deja al menos **tres casillas libres** entre una cinta
+  y cada pared; con menos, girar con la caja sale forzado (docs/CONVEYOR.md, decisión CE).
 - **Orden de lectura**: plantas y estanterías se leen fila a fila, de izquierda a derecha.
 - El nivel pasa después por `validateLevel` (las reglas de siempre: colores de cajas = huecos de las zonas, un nivel
   con símbolos no apila y tiene un reparto completo, no empieza resuelto, `limit` suficiente para pilas…). Con
@@ -282,7 +291,7 @@ archivo vive en `src/data` y no junto a los niveles porque todo `*.json` de `src
   juego real es algo más permisivo, así que terminar en menos es posible y también cuenta como «mínimo»). Si el
   presupuesto se agota, `"exact": false` y `moves` es solo una cota inferior demostrada: el HUD y la tarjeta la
   enseñan como "mín. ≥ 10", u omiten el mínimo si `moves.showLowerBound` es `false` en `gameConfig.json`. Para
-  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 15).
+  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 16).
 - **Comprobarlo:** `npm run levels -- --minimos --check` solo dice si el archivo está al día (código de salida 1 si
   no); `npm test` lo recalcula (`src/data/levels/minimums.test.ts`) y falla con «run `npm run levels -- --minimos`»
   cuando un nivel (o el solver) cambió y el archivo se quedó atrás. No se edita a mano.

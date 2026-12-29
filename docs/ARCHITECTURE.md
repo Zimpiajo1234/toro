@@ -17,7 +17,7 @@ The build uses `base: './'` (relative asset URLs) so `dist/` can be hosted under
 
 | Path | Owner | Responsibility |
 |---|---|---|
-| `src/core/types.ts`, `math.ts`, `store.ts`, `sorting.ts`, `storage.ts`, `racks.ts`, `docks.ts`, `conveyors.ts` | shared | Contracts, helpers, tiny external store; `sorting.ts` = who accepts what (`accepts`, the single source of truth for logic, render and the level solvers; storage racks and trucks: `targetsOf`, `assignmentsOf`, `levelDestinies`, `cueFits`, `isDestined`, from `storageSlotsOf`); `storage.ts` = the shared storage model (docs/STORAGE.md: `STORAGE_SKINS` and `STORAGE_WORDS`, one row per skin; `storageOf`, `hasStorage` = the gate of every «target rule»; one geometry for every unit: `slotIdOf`, `cellOf`, `frontOf`, `facingOf`, `storageColumnsOf`, `storageSlotsOf`), on the geometry of each access: `racks.ts` = `front` (a rack's cells and front cells, `inwardHeading`, `columnFrame`), `docks.ts` = `door` (the cells beyond the wall, the door cells, the doors' guard rails `dockRailsOf`); `conveyors.ts` = the conveyor belts of `level.conveyors` (docs/CONVEYOR.md: `conveyorsOf`, `beltPathOf`, `conveyorOfUnit`) |
+| `src/core/types.ts`, `math.ts`, `store.ts`, `sorting.ts`, `storage.ts`, `racks.ts`, `docks.ts`, `conveyors.ts`, `beltProfile.ts` | shared | Contracts, helpers, tiny external store; `sorting.ts` = who accepts what (`accepts`, the single source of truth for logic, render and the level solvers; storage racks and trucks: `targetsOf`, `assignmentsOf`, `levelDestinies`, `cueFits`, `isDestined`, from `storageSlotsOf`); `storage.ts` = the shared storage model (docs/STORAGE.md: `STORAGE_SKINS` and `STORAGE_WORDS`, one row per skin; `storageOf`, `hasStorage` = the gate of every «target rule»; one geometry for every unit: `slotIdOf`, `cellOf`, `frontOf`, `facingOf`, `storageColumnsOf`, `storageSlotsOf`), on the geometry of each access: `racks.ts` = `front` (a rack's cells and front cells, `inwardHeading`, `columnFrame`), `docks.ts` = `door` (the cells beyond the wall, the door cells, the doors' guard rails `dockRailsOf`); `conveyors.ts` = the conveyor belts of `level.conveyors` (docs/CONVEYOR.md: `conveyorsOf`, `beltPathOf`, `conveyorOfUnit`); `beltProfile.ts` = the surface of a belt with a ramp and how a box lies on it, pure functions of the distance along it |
 | `src/config/gameConfig.json` | shared | All tunables: `forklift`, `box` (`size`, `dropLandSec`), `stack` (`maxHeight`, `forkRiseSpeed`), `snap`, `camera` (incl. the player zoom: `zoomMax`, `zoomEaseSec`, `zoomTrackSec`, `zoomResetSec`, `zoomFollowSec`, `zoomRate`, `zoomStep`), `audio`, `controls`, `flow` (`completeDelaySec`, `confirmGraceSec`, `restartHoldSec`), `moves` (`showLowerBound`: show a minimum that is only a lower bound as "mín. ≥ N", default true) |
 | `src/themes/*` | shared | Palettes (`Theme`). New theme = new file + entry in the `THEMES` map (`themes/index.ts`) |
 | `src/data/validateLevel.ts` | shared | Level schema (`LevelData`) + validation |
@@ -205,23 +205,31 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   the door), so a truck is reached only head-on from the row behind its door. A player's crooked entry (≥ 10°, past
   the heading assist) can still wedge with the load in the door (docs/DOCKS.md «Barandillas»: pending design decision;
   `GameState.docksDriving.test.ts` measures it).
-- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b + H2c + H3 done: a straight floor belt, a table at level
-  1 on a closed base, its side exits and its button, a pad on the floor; only the «Benchmark» has one): `LevelData.conveyors?:
+- **Conveyor belts** (spec: `docs/CONVEYOR.md`, H1 + H1b + H1c + H2 + H2b + H2c + H3 + T1 + T2 + T3 done: a straight floor belt, a table at level
+  1 on a closed base, its side exits and its button, a pad on the floor; and one that climbs a ramp to the ceiling, over a box or another belt, with side exits up there too; only the
+  «Benchmark» has them): `LevelData.conveyors?:
   LevelConveyor[]` (`{ id, input, output, cells, exits?, button? }`,
-  each cell `{ x, z, piece, height }` with pieces `suelo` / `rampa` / `techo`, only `suelo` built so far, at height 1:
-  `core/conveyors` `FLOOR_BELT_LEVEL`) links two storage units standing on it, at its height (`LevelStorage.baseLevel`
-  = 1, filled by validateLevel: docs/STORAGE.md «Nivel base»; their slots `e1:0:1` / `s1:0:1`): its input (skin
+  each cell `{ x, z, piece, height }`: all `suelo` at height 1, or `suelo` cells (or none), a `rampa` of 2 and one `techo`
+  or more at height 2, `core/beltProfile` `beltCellHeights`) links two storage units standing on it, at its height
+  (`LevelStorage.baseLevel` = 1, or 2 for an exit off a ceiling run, filled by validateLevel: docs/STORAGE.md «Nivel base»; their slots `e1:0:1` / `s1:0:1`): its input (skin
   `beltIn`, access `front`: a «libre» slot loaded from the side away from the belt like a rack's level-1 slot, the forks
   raised with F outside it; at level 0 the load and the empty tines meet the table's face, and with the tines or the
   load in, F / V do nothing until the rig backs out) and its end exit (skin `beltOut`, access `belt`: never
   engaged, `STORAGE_ACCESS.belt.engages` false, its slot sealed for good). Belt cells and both ends are statics.
-  Side exits (H3, `exits`: `{ unit, cell }` in belt order) are more `beltOut` units beside a belt cell, always with a cue;
+  Side exits (H3, `exits`: `{ unit, cell }` in belt order) are more `beltOut` units beside a floor cell or, up at level 2 (T3), a
+  ceiling one, never a ramp's, always with a cue;
   `core/conveyors` `beltRoute` (shared by logic, solver and autopilot) sends a box to the first free one whose cue fits
   it, else to the end exit, settled at the drop; it turns off round `CONVEYOR.turnRadius` (`beltDiverted`).
   `logic/conveyor.ts` `ConveyorSystem` (run from `GameState.update`): a box set down on an input with a route
   settles (`CONVEYOR.settleSec`), rides along a closed-form eased curve (deterministic at any frame rate) and lands in
   that exit (`beltStarted`, `beltDelivered` with `correct` / `wrongTarget`); one box at a time (the input's slot
   sealed meanwhile, `LevelGrid.seal`); with no route the box stays on the input, pickable (`beltBlocked`).
+  Up a ramp (T1) the run is measured along the surface, and `ConveyorState.ride` (only on such a belt: `y`, `pitch`) holds
+  the box's pose, closed-form in the distance covered (`beltProfile` `restOnSurface`), round the turn into a high side exit too (T3); the ride back retraces it.
+  Under a ceiling run (T2) `core/conveyors` `ceilingCellsOf` says what stands on each cell's floor: a floor belt crossing it
+  or its side exit (solid, as they are) or plain floor, where the body never goes but the low forks and their load do
+  (`CollisionWorld` `ceilings` / `setForksRaised`, `LevelGrid.isLow`, `GameState.forksUnderCeiling`: they never rise there),
+  for `UNDER_CEILING_STACK` = 1 box; under a ramp or a high exit, end or side, all is solid; the solver has the same cells as `low`. A box riding overhead is in its input's slot.
   State: `GameSnapshot.conveyors` (`ConveyorState { id, phase, boxId, progress, running, direction, travel, presses,
   accepted }`). The drop counts as the move; the ride counts none. **Its button** (H2; H2b: a pad on the floor;
   `LevelConveyor.button`: a floor cell of its own beside the input, never a static, driven onto from a free floor side,
@@ -464,7 +472,7 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   (hints or not); the chosen-level marker frames the level's sign cell (`SIGN_MARKER`). A level with trucks and no
   racks switches on the same target feedback (`hasStorage`); without storage nothing changes.
 - Conveyor belts (docs/CONVEYOR.md, «Dibujo»): one adapter for both skins (`render/storage/conveyor.ts` over
-  `builders/conveyor.ts` and `views/ConveyorView.ts`, `Theme.conveyor`), a table that never ghosts or moves the frame:
+  `builders/conveyor.ts` and `views/ConveyorView.ts`, `Theme.conveyor`), a table that never moves the frame and, on the floor, never ghosts:
   a light top on a closed base (one solid block down to the floor, its side walls a soft near-black, `side`; no legs),
   its top at the floor of a slot of the belt's level (`beltTopY` = `rackSlotY`, 0.78 at level 1, from the data), with a
   light-grey rubber band between fine light rails and white stripes sliding only while it runs
@@ -483,7 +491,10 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   `accepted` and `hint.button` (a slight glow while the forklift stands on it; an accepted press glows it and sinks it a
   little into the floor; a refused one only flashes it, muted; `BUTTON_FEEL`), and the stripes slide back while
   `travel` decreases. A side exit is a tray of the same table (`BeltPlacement.trays`): the band's rail opens along its cell and
-  its deck reaches the band. Sounds: `beltDivert`, `beltDrop`
+  its deck reaches the band. A belt that climbs (T1) is built by pieces along `beltProfile` (a closed wedge under the ramp, a
+  thin top hung from side rods, `BELT_ROD`, past it); its ramp, ceiling run and high exits (a side one, T3, a tray of the same thin top on its own pair of rods) each ghost like a rack bay
+  (`BeltPiece` over `RackBay`) with the box on them, never the exit's cue; the volumes they hold have heights, so a box or a
+  zone under the ceiling run (T2) makes it ghost softly instead, and so do the low exits' cues (`Occluder.reveals`). Sounds: `beltDivert`, `beltDrop`
   (also on `beltReturned`), `beltHum` (the whole run, either way), `beltLand`, `buttonClick` / `buttonRefused` (on
   `beltButton`). The control hint reads «Espacio recoger / dejar / pulsar» only in a level with a button
   (`UIState.beltButton`).

@@ -2,51 +2,62 @@
 id: benchmark
 limit: 2
 ventanas: norte 8-9, oeste 2-4
-dificultad: movimientos=15, extra>=2, bloqueos>=5, trampas>=13, repartos=1, huecos=12, camion=4, cinta=1, libre<=75
-nota: Modo prueba, fuera de la progresión: todo el juego de estanterías, del muelle de carga y de la cinta transportadora en un almacén pequeño.
-nota: Único reparto, por deducción: 1) las pistas exactas: azul ■ a su zona, lavanda ✚ arriba en S, amarillo ✚ al camión y coral ✚ a la salida final de la cinta.
+dificultad: movimientos=16, extra>=2, bloqueos>=5, trampas>=13, repartos=1, huecos=12, camion=4, cinta=2, libre<=88
+nota: Modo prueba, fuera de la progresión: todo el juego de estanterías, del muelle de carga y de las cintas transportadoras (una de suelo y otra con rampa y techo que cruza por encima) en un almacén despejado.
+nota: Único reparto, por deducción: 1) las pistas exactas: azul ■ a su zona, lavanda ✚ arriba en S, amarillo ✚ al camión, coral ✚ a la salida final B de la cinta de suelo y menta ● a la salida alta G.
 nota: 2) El «■» del camión ya solo puede ser del amarillo ■, y el azul ✚ solo cabe en el «azul» del camión.
 nota: 3) La otra lavanda (●) va al hueco «lavanda» y la amarilla que queda (●) al hueco «amarillo».
-nota: 4) El hueco «●» ya solo puede ser del coral ●, así que la salida lateral «coral» de la cinta es del coral ◆.
+nota: 4) La salida lateral alta K, «●», ya solo puede ser del coral ●, así que la salida lateral «coral» de la cinta de suelo es del coral ◆.
 nota: 5) El hueco «◆» se queda el menta ◆, el hueco «menta» el menta ▲ y la zona ▲ el azul ▲.
 nota: Trampa: el menta ◆ empieza en el hueco «menta»: encaja en la pista pero no brilla (el suyo es el «◆» de encima).
 nota: Hueco equivocado: el menta ▲ empieza en el «◆»; se cambian los dos aparcando uno en el hueco libre de arriba.
 nota: Muelle: el camión T espera fuera, pegado a la puerta norte (a la izquierda de R). A cada lado de la puerta, una barandilla naranja baja (sale sola) con una planta detrás, en (0,0) y (3,0): al camión se llega de frente, desde la fila de detrás. Se carga desde las casillas de la puerta, mirando al muro, como una pila y hasta 2 de alto, con la horquilla en su nivel (F / V, como en una estantería): columna 1 «azul» y encima «■», columna 2 «amarillo ✚» y encima un nivel libre (no se escribe: el camión llena cada columna hasta 2).
 nota: Sus pistas van en el cartel enmarcado sobre la puerta: una casilla por columna y por nivel (abajo, el de la plataforma; la del nivel libre, lisa). El nivel elegido con F / V se enmarca en su casilla.
-nota: Carga equivocada: el amarillo ■ empieza abajo en la columna 1; se aparca (en el suelo, o en el nivel libre de la columna 2 ya con su amarillo ✚: sigue siendo un movimiento, el mínimo no baja de 15), entra el azul ✚ (queda fijo) y el amarillo ■ va encima de él.
+nota: Carga equivocada: el amarillo ■ empieza abajo en la columna 1; se aparca (en el suelo, o en el nivel libre de la columna 2 ya con su amarillo ✚: sigue siendo un movimiento, el mínimo no baja de 16), entra el azul ✚ (queda fijo) y el amarillo ■ va encima de él.
 nota: Trampas del camión: el azul ▲ y el azul ■ encajan en «azul» (y el azul ■ en «■»), pero no brillan: zumban y se pueden sacar.
-nota: Cinta (docs/CONVEYOR.md): una mesa sobre una base cerrada negra (sin patas), a la altura del nivel 1 de una estantería, de su entrada A (8,2) a su salida final B (8,0), pegada al muro norte junto a la estantería de madera, con una salida lateral E (9,1). A (la almohadilla del color de la cinta, con el icono de dejar la caja, entre dos barandillas cerradas negras: por los lados no se carga) se carga de frente desde el sur, desde la línea de carga pintada delante, como el hueco de nivel 1 de una estantería: se sube la horquilla una vez con F antes de entrar y se deja la caja (con la horquilla abajo, la carga y las púas chocan con la cara de la mesa). La carretilla nunca trabaja en B ni en E: la cinta lleva allí la caja que se deja en A (el coral ◆ a E y el coral ✚ a B, que quedan fijos y brillan al llegar). Dejarla en A cuenta un movimiento; el viaje, ninguno.
+nota: Cinta de suelo (docs/CONVEYOR.md), la «c1»: una mesa sobre una base cerrada negra (sin patas), a la altura del nivel 1 de una estantería, de su entrada A (8,5) a su salida final B (8,3), con tres casillas libres hasta el muro norte y una salida lateral E (9,4). A (la almohadilla del color de la cinta, con el icono de dejar la caja, entre dos barandillas cerradas negras: por los lados no se carga) se carga de frente desde el sur, desde la línea de carga pintada delante, como el hueco de nivel 1 de una estantería: se sube la horquilla una vez con F antes de entrar y se deja la caja (con la horquilla abajo, la carga y las púas chocan con la cara de la mesa). La carretilla nunca trabaja en B ni en E: la cinta lleva allí la caja que se deja en A (el coral ◆ a E y el coral ✚ a B, que quedan fijos y brillan al llegar). Dejarla en A cuenta un movimiento; el viaje, ninguno.
 nota: Con las púas (o la caja) dentro de A, F / V no hacen nada y la carretilla no gira: se sale marcha atrás y entonces se baja la horquilla (nunca atraviesa la mesa). Por un lado de la mesa las púas vacías entran en su base, por debajo del tablero: ahí tampoco suben (se sale antes).
 nota: B es el último tramo de la mesa, a la misma altura: su pista (coral ✚) va pintada encima y un rodapié bajo del color de la cinta (el de la almohadilla de A) lo rodea por los tres lados que no dan a la cinta.
-nota: Salida lateral E (9,1), «coral»: una bandeja de la misma mesa pegada al lado este de la casilla de cinta, con su pista pintada encima y el mismo rodapié; ahí el borde de la cinta se abre. La caja se desvía a la primera salida libre cuya pista encaja y, si no hay ninguna, sigue hasta B: todo lo coral se va a E mientras esté libre; lo demás, a B.
+nota: Salida lateral E (9,4), «coral»: una bandeja de la misma mesa pegada al lado este de la casilla de cinta, con su pista pintada encima y el mismo rodapié; ahí el borde de la cinta se abre. La caja se desvía a la primera salida libre cuya pista encaja y, si no hay ninguna, sigue hasta B: todo lo coral se va a E mientras esté libre; lo demás, a B.
 nota: Trampa de la cinta: el coral ✚ (su sitio es B) encaja también en «coral». Si se envía antes que el coral ◆, se desvía a E, zumba y se queda allí: el botón lo devuelve. Primero el coral ◆ (llena E y queda fijo) y después el coral ✚, que ya sigue hasta B.
 nota: El amarillo ● empieza delante de la entrada de la cinta: hay que apartarlo antes de usarla.
-nota: Botón de la cinta «o» (7,2), justo al lado de A, pegado a su barandilla oeste: una almohadilla en el suelo, del mismo color y estilo que la de A (y que el rodapié de B: son la misma cinta), con una flecha de vuelta crema pintada encima. Se sube a ella con la carretilla (desde (7,3), (6,2) o (7,1)) y, encima, Espacio pulsa (nunca coge ni deja), con cualquier rumbo (también de cara a A: las púas entran en la base de la mesa, por debajo del tablero, y el hueco de A queda libre) y con la horquilla vacía o cargada; brilla un poco mientras la carretilla está encima, con un halo suave a su alrededor. Ninguna caja se deja nunca en ella. Desde la cámara por defecto la mesa de A le tapa la esquina noreste.
-nota: Una caja equivocada que llega a B o a E se queda allí con el zumbido hasta que se pulsa el botón: la almohadilla se ilumina con fuerza, con un halo de luz en el suelo alrededor que se ve aunque la carretilla esté encima, y se hunde un poco; la cinta va al revés (las rayas hacia atrás) y devuelve a A la última caja mal puesta que llegó, esté en B o en E (si hay dos, se pulsa otra vez con A vacía). La luz sigue encendida mientras la caja vuelve y se apaga suave cuando llega a A, donde se vuelve a coger con la horquilla en el nivel 1; mientras vuelve, nada entra en A (tampoco las púas por delante). Pulsar y la vuelta no cuentan movimientos (el «Quedan N» no cambia). Solo funciona con la cinta parada, A vacía y nada de la carretilla en el hueco de A (las púas o la caja sobre su tablero); si no, un destello apagado y un «no» suave, y nada se mueve. El mínimo (15) no lo necesita.
+nota: Botón de la cinta de suelo, «o» (7,5), justo al lado de A, pegado a su barandilla oeste: una almohadilla en el suelo, del mismo color y estilo que la de A (y que el rodapié de B: son la misma cinta), con una flecha de vuelta crema pintada encima. Se sube a ella con la carretilla (desde (7,6) o (6,5)) y, encima, Espacio pulsa (nunca coge ni deja), con cualquier rumbo (también de cara a A: las púas entran en la base de la mesa, por debajo del tablero, y el hueco de A queda libre) y con la horquilla vacía o cargada; brilla un poco mientras la carretilla está encima, con un halo suave a su alrededor. Ninguna caja se deja nunca en ella. Desde la cámara por defecto la mesa de A le tapa la esquina noreste.
+nota: Una caja equivocada que llega a B o a E se queda allí con el zumbido hasta que se pulsa el botón: la almohadilla se ilumina con fuerza, con un halo de luz en el suelo alrededor que se ve aunque la carretilla esté encima, y se hunde un poco; la cinta va al revés (las rayas hacia atrás) y devuelve a A la última caja mal puesta que llegó, esté en B o en E (si hay dos, se pulsa otra vez con A vacía). La luz sigue encendida mientras la caja vuelve y se apaga suave cuando llega a A, donde se vuelve a coger con la horquilla en el nivel 1; mientras vuelve, nada entra en A (tampoco las púas por delante). Pulsar y la vuelta no cuentan movimientos (el «Quedan N» no cambia). Solo funciona con la cinta parada, A vacía y nada de la carretilla en el hueco de A (las púas o la caja sobre su tablero); si no, un destello apagado y un «no» suave, y nada se mueve. El mínimo (16) no lo necesita.
 nota: Sin salida para ella (B lleno y E llena, o no es coral), una caja dejada en A se queda en A (zumbido) y se puede volver a coger, con la horquilla en el nivel 1 (mientras esté ahí, el botón no hace nada).
+nota: Cinta con rampa y techo (docs/CONVEYOR.md, T1 a T3), la «c2», de otro color: va de este a oeste por la fila 4, de su entrada D (13,4) a su salida final G (6,4): la rampa (dos casillas, sobre la misma base cerrada negra) y cuatro casillas de techo, colgadas de varillas finas por los lados, como G, y una salida lateral también en alto, K (9,3). D se carga desde el este, en el nivel 1, igual que A. G, «menta ●», queda en alto, al nivel 2, donde la carretilla no llega: su caja solo entra por la cinta.
+nota: Salida lateral en alto K (9,3), «●»: una bandeja fina del mismo techo pegada al lado norte de la casilla (9,4), con su propio par de varillas, su pista pintada encima y el rodapié del color de la c2; ahí el borde de la cinta se abre. Como en la c1, la caja se desvía a K mientras esté libre y su pista encaje; si no, sigue hasta G.
+nota: Trampa de la c2: el menta ● (su sitio es G) encaja también en «●». Si se envía antes que el coral ●, se desvía a K, allí arriba, y zumba: el botón «O» lo devuelve. Primero el coral ● (llena K y queda fijo) y después el menta ●, que ya sigue hasta G.
+nota: Cruce: en (8,4) la c2 pasa por encima de la c1, y en (9,4) por encima de su salida E. Las cajas de las dos cintas se cruzan a distinta altura sin tocarse, y pueden viajar a la vez.
+nota: Debajo del techo: el menta ● empieza en el suelo en (10,4), bajo la c2. Se saca desde el sur, desde (10,5): la carretilla no cabe debajo, pero mete las púas bajas y sale marcha atrás; ahí debajo la horquilla no sube (F / V no hacen nada). También se puede dejar ahí una caja, solo una. Debajo de la rampa, de G y de K no cabe nada: son macizos hasta el suelo.
+nota: La casilla (7,4), también bajo el techo, queda entre G, la c1 y el botón «o»: se trabaja desde el norte, desde (7,3).
+nota: El techo, la rampa, G y K se vuelven fantasma, suaves, mientras tapan una caja, una zona o la pista de una salida de la c1 (E y B), y del todo si tapan la carretilla: las pistas de B, E, G y K se leen desde las cuatro vistas.
+nota: Trampas del menta ●: encaja también en «menta» y en K, donde zumba; su sitio es G. Cualquier otra caja que se deje en D sube hasta K (si es ●) o hasta G y zumba allí arriba: el botón «O» (13,5), pegado al lado sur de D y de su color, las baja marcha atrás por la rampa, la última que llegó primero. Cada botón mueve solo su cinta.
 nota: R mira a la cámara; S le da la espalda: sus pistas se leen por detrás (o girando con Q/E) y se carga rodeándola.
-nota: El lavanda ✚ está al fondo de un pasillo de una casilla: sale marcha atrás. El coral ◆ espera aparcado arriba en S.
-nota: Pila de suelo que deshacer (azul ▲ sobre lavanda ●) y estanterías de madera a una casilla de las almacenables, para comparar (el hueco deja ver las pistas laterales).
-nota: Poco suelo: entre R y S solo hay las filas para cargarlas (su frente y la de detrás); aparcar en un hueco libre alto no estorba. La esquina noreste, detrás de la bandeja E, queda libre: un rincón para aparcar una caja.
+nota: El lavanda ✚ espera al sur, con sitio alrededor. El coral ◆ espera aparcado arriba en S.
+nota: Pila de suelo que deshacer: azul ▲ sobre lavanda ●.
+nota: Suelo despejado (libre 85 %, sin estanterías de madera ni más plantas que las de la puerta: así lo pidió el usuario, para probar las cintas sin estorbos). Margen para maniobrar, también suyo: entre las cintas y cualquier pared quedan al menos tres casillas libres (al norte de B, filas 0 a 2; al este de D, columnas 14 a 16; al sur de A, filas 6 a 9), así que se gira con la caja sin forzar, y ninguna casilla queda estrecha.
 nota: La zona ▲ queda fuera de las filas de carga del camión (la de la puerta y la de detrás): su caja fija no le cierra el paso.
 
-  01234567890
-0 pTTpRR.#B..
-1 ......f.~E.
-2 .......oA..
-3 ..1a....b..
-4 ...........
-5 ..#.SS.#.#.
-6 ..c......#.
-7 ..2...gh.#.
-8 p...^..d.#e
+  01234567890123456
+0 pTTpRR...........
+1 .............a...
+2 ...........f.....
+3 ........BK.......
+4 .1....G-%Ei//D...
+5 .......oA....O...
+6 ..SS....b........
+7 ...........g.....
+8 ....c...h.....e..
+9 .2..^..d.........
 
 1 = zona ▲                   2 = zona azul ■
 a = caja coral ●             b = caja amarillo ●          c = pila lavanda ●,azul ▲
 d = caja azul ■              e = caja lavanda ✚           f = caja azul ✚
-g = caja amarillo ✚          h = caja coral ✚
-R = estantería frente sur: menta + caja menta ◆ / ◆ + caja menta ▲ / libre | ● / libre / libre
+g = caja amarillo ✚          h = caja coral ✚             i = cinta techo + caja menta ●
+R = estantería frente sur: menta + caja menta ◆ / ◆ + caja menta ▲ / libre | libre / libre / libre
 S = estantería frente norte: libre / amarillo / lavanda ✚ | lavanda / libre / libre + caja coral ◆
 T = camión muelle norte: azul + caja amarillo ■ / ■ | amarillo ✚
-A = cinta entrada            B = cinta final: coral ✚     E = cinta salida: coral      ~ = cinta
-o = cinta botón
+A D = cinta entrada          B = cinta final: coral ✚     E = cinta techo + cinta salida: coral
+G = cinta final: menta ●     K = cinta salida: ●          / = cinta rampa
+- = cinta techo              % = cinta techo + cinta      o = cinta botón (c1)
+O = cinta botón (c2)

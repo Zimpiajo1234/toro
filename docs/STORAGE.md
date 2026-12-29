@@ -149,7 +149,7 @@ Desde H1b (docs/CONVEYOR.md, decisión M), una unidad puede tener su primer huec
 base** (`LevelStorage.baseLevel`, `baseLevelOf(unit)`; sin él, 0). Los niveles se cuentan siempre **desde el suelo**,
 como la horquilla (`forkHeight`): los huecos de una columna son los niveles `baseLevel` … `baseLevel + n − 1`, y por
 debajo la unidad es **maciza** (su cara: la mesa de una cinta). Hoy solo lo tienen las dos puntas de una cinta y sus salidas laterales, a la
-altura de su cinta (nivel 1, la mesa: validateLevel lo rellena desde sus casillas, `beltEndLevels`, y no admite otro;
+altura de su cinta (nivel 1, la mesa, o 2, la salida final de una cinta que sube al techo: validateLevel lo rellena desde sus casillas, `beltEndLevels`, y no admite otro;
 toda otra unidad, 0, sin escribir). Así, el hueco de la entrada de una cinta es en todo el de nivel 1 de una
 estantería, y ninguna capa distingue el aspecto:
 - **Ids y niveles**: el id de un hueco nombra su nivel (`e1:0:1`), y también `StorageSlotRef.level`,
@@ -346,7 +346,8 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   `matchKind` (`matchOf`, por `slotId`); el audio elige el sonido por `STORAGE_SKINS[skin].sound` (`metal`: `slotDrop`
   / `slotLift`; `wood`: `truckDrop` / `pickup`; `belt`: `beltDrop` / `pickup`).
 - **Cintas** (docs/CONVEYOR.md), encima de lo de arriba: `core/conveyors.ts` (`conveyorsOf`, `beltPathOf`,
-  `conveyorOfUnit`, `FLOOR_BELT_LEVEL`, `beltEndLevels`…); `LevelData.conveyors` (asciiLevel y validateLevel, que da a
+  `conveyorOfUnit`, `FLOOR_BELT_LEVEL`, `beltEndLevels`…) y, para las que suben (T1), `core/beltProfile.ts` (la rampa y
+  cómo va la caja en ella: `ConveyorState.ride`); `LevelData.conveyors` (asciiLevel y validateLevel, que da a
   sus puntas su nivel base); `logic/conveyor.ts` (`ConveyorSystem`, desde `GameState.update`; `snapshot.conveyors`;
   eventos `beltStarted` / `beltDelivered` / `beltBlocked`) y `LevelGrid.seal`; sus salidas laterales (H3), en
   `LevelConveyor.exits` y con la regla de ruta `beltRoute` (evento `beltDiverted`; el orden de llegada en el estado del
@@ -510,8 +511,60 @@ Un nivel sin almacenaje juega exactamente como antes: sin destinos, cajas fijas 
   - `autopilot60` / `autopilot20`: **15510 / 5642** frames (antes 15229 / 5560: +281 / +82) y **2540 / 834** marcha atrás
     (antes 2348 / 772); **12** pulsaciones de F / V (antes 10: dos más en A, que ahora carga dos cajas); en el registro,
     «b12 r2:1:2 → e1:0:1» y «b12 e1:0:1 → s2:0:1 ok 7/13 (cinta)». `buttonPresses: 0`, igual.
+- **Regenerada con la segunda cinta** (T1 de docs/CONVEYOR.md, 2026-12-28: el Benchmark gana una columna, con una cinta que
+  sube por una rampa hasta una salida en alto). Todas las diferencias son del Benchmark (el nivel de prueba de los
+  camiones, byte a byte igual), y todas salen del mapa, no de las reglas:
+  - `storage`: las unidades **`e2`** (`beltIn`, (11,4), nivel base 1) y **`s3`** (`beltOut`, (11,0), «menta ●», nivel base **2**)
+    y sus huecos **`e2:0:1`** y **`s3:0:2`**; una línea más en `conveyors`, «c2 e2 (11,4) → 11,3 11,2 11,1 → s3 (11,0) ·
+    rampa@1 rampa@1.5 techo@2 · botón 10,4»; la de `c1`, igual. Una caja más, el menta ● de (9,3): es `b10`, y las de las
+    unidades pasan de `b10–b13` a `b11–b14`. El lavanda ✚ pasa de (10,8) a (11,8), con su pasillo.
+  - `targets`: `beltExits` **2 → 3**, el objetivo `s3:0:2` el último; repartos 1. Los demás, iguales.
+  - `metrics`: movimientos **15 → 16** y obligadas **13 → 14** (la caja nueva), trampas **13 → 15** (el menta ● encaja en
+    «menta» y en «●»), ambiguas **12 → 13**, libre **74 → 70 %** y estrechas **11 → 8** (la columna nueva); `belts`, con
+    `ramp: 2` y `ceiling: 1`.
+  - `solver`: el mismo plan más una jugada, «mint/circle 9,3@0 → s3:0:2», la sexta; donde aparcaba en (10,8), ahora en
+    (11,8), el rincón del lavanda ✚.
+  - `start`: 0/14, los dos huecos nuevos vacíos y `c2` parada.
+  - `autopilot60` / `autopilot20`: **17076 / 6194** frames (antes 15510 / 5642) y **2661 / 873** marcha atrás (antes 2540 /
+    834); **14** pulsaciones de F / V (antes 12: dos más, en la entrada nueva); en el registro, «b10 9,3@0 → e2:0:1» y
+    «b10 e2:0:1 → s3:0:2 ok 6/14 (cinta)». `buttonPresses: 0`, igual.
+- **Regenerada sin obstáculos** (2026-12-28: el usuario pidió despejar el Benchmark; fuera las estanterías de madera y la
+  planta suelta). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte igual) y salen
+  del mapa: `metrics` estrechas **8 → 3** y libre **70 → 78 %**; `solver`, el mismo plan, con el amarillo ■ aparcado en
+  `e2:0:1` y no en (11,8), y otras casillas finales en dos jugadas; `autopilot60` / `autopilot20`, **15897 / 5812** frames,
+  **1792 / 587** marcha atrás y **17** pulsaciones de F / V (tres más en `beltIn`, por ese aparcamiento). `storage`,
+  `targets` y `start`, iguales.
+- **Regenerada con el cruce** (T2 de docs/CONVEYOR.md, 2026-12-28: la segunda cinta del Benchmark, girada para pasar por
+  encima de la primera, y el mapa a 16 columnas). Todas las diferencias son del Benchmark (el nivel de prueba de los
+  camiones, byte a byte igual) y todas salen del mapa, no de las reglas:
+  - `storage`: `e2` pasa a (13,1), mirando al este, y `s3` a (6,1); la línea de `c2`, «c2 e2 (13,1) → 12,1 11,1 10,1 9,1 8,1 7,1
+    → s3 (6,1) · … · botón 13,2»; la de `c1`, igual. El «●» de `r1` pasa del hueco `r1:1:0` al `r1:1:2` (G lo tapaba). El azul
+    ✚ empieza en (6,3) y el menta ●, en (10,1), bajo el techo. `targets` y `start`, lo mismo con esos sitios.
+  - `metrics`: libre **78 → 83 %**, estrechas **3 → 7**, y en `belts` `cells` **4 → 7** y `ceiling` **1 → 4**.
+  - `solver`: 16 movimientos exactos, como antes; el coral ● va antes que el menta ●, y el amarillo ■ y el menta ▲ se
+    aparcan en (9,0).
+  - `autopilot60` / `autopilot20`: **19962 / 7164** frames (antes 15897 / 5812) y **3286 / 1077** marcha atrás (antes 1792 /
+    587), por los trayectos más largos; **16** pulsaciones de F / V (antes 17: dos más en `rack`, por el «●» arriba, y tres
+    menos en `beltIn`, donde ya no se aparca).
+- **Regenerada con el margen** (decisión CE de docs/CONVEYOR.md, 2026-12-28: el usuario pidió tres casillas entre las cintas
+  y las paredes; el mapa a 17×10). Todas las diferencias son del Benchmark y salen del mapa: `storage`, las dos cintas tres
+  filas más al sur, S en (2,6) y el «●» de `r1` de vuelta en `r1:1:0`; `metrics`, estrechas **7 → 0** y libre **83 → 86 %**;
+  `solver`, 16 movimientos exactos, con el amarillo ■ y el menta ▲ aparcados en (16,9); `autopilot60` / `autopilot20`,
+  **17782 / 6433** frames, **1291 / 422** marcha atrás (antes 3286 / 1077) y **14** pulsaciones de F / V (dos menos en
+  `rack`, por el «●» abajo).
+- **Regenerada con la salida lateral en alto** (T3 de docs/CONVEYOR.md, 2026-12-28: el «●» de `r1` pasa a una salida
+  lateral de la segunda cinta). Todas las diferencias son del Benchmark (el nivel de prueba de los camiones, byte a byte
+  igual) y salen del mapa:
+  - `storage`: la unidad **`s4`** (`beltOut`, (9,3), «●», nivel base **2**) y su hueco **`s4:0:2`**; la línea de `c2`, con
+    «salida s4 (9,3) en 9,4»; `r1:1:0`, «libre». `targets`: `slots` **6 → 5** y `beltExits` **3 → 4**; el coral ● va a
+    `s4:0:2`; repartos 1. `start`, los mismos dos huecos.
+  - `metrics`: huecos con pista **6 → 5**, libre **86 → 85 %** y `sides` **1 → 2**. `solver`: el mismo plan de 16, salvo que
+    el coral ● va a `s4:0:2` y no a `r1:1:0`, y antes que el menta ●.
+  - `autopilot60` / `autopilot20`: **18719 / 6729** frames (antes 17782 / 6433), **1509 / 493** marcha atrás (antes 1291 /
+    422) y **16** pulsaciones de F / V (dos más en `beltIn`); en el registro, «b1 13,1@0 → e2:0:1» y «b1 e2:0:1 → s4:0:2 ok
+    9/14 (cinta)». `buttonPresses: 0`, igual.
 - **Verificación** de un cambio en el almacenaje: `npx tsc --noEmit`; `npx vitest run` dos veces; `npx vite build` a
-  una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 15 movimientos,
+  una carpeta fuera del repo; `npm run levels:fmt -- --check`; `npm run levels` (Benchmark OK 9/9, 16 movimientos,
   repartos 1, callejones 0; los niveles de prueba no salen); `npm run levels -- --minimos --check`; la caracterización
   intacta.
 

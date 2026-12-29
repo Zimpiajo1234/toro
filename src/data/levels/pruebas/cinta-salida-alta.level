@@ -1,0 +1,27 @@
+# 907 · Cinta de techo con salida lateral de prueba
+id: cinta-salida-alta-prueba
+limit: 1
+dificultad: movimientos=4, extra=0, trampas>=2, repartos=1, cinta=1
+nota: Nivel de prueba (docs/CONVEYOR.md, T3), fuera del juego: ni el registro ni npm run levels leen src/data/levels/pruebas/. Lo usa src/integration/conveyorHighExitFixture.test.ts.
+nota: La cinta va de A (3,7) a B (3,1), «azul ●», en alto: una casilla de suelo, la rampa y dos de techo. Lleva una salida lateral baja, E (2,6), «■», en la casilla de suelo, y otra en alto, G (4,3), «azul», en la primera casilla de techo, justo al coronar la rampa. Debajo de G no cabe nada.
+nota: Reparto único: el menta ■ a la zona menta, el coral ■ a E, el azul ▲ a G y el azul ● a B. En orden, 4 movimientos.
+nota: La trampa: el azul ● encaja también en G; enviado antes que el azul ▲, se desvía allí arriba y zumba, y el azul ▲ acaba en B. El botón «o» (4,7) los baja a A del último al primero.
+
+   01234567
+ 0 p......p
+ 1 ...B....
+ 2 ...-....
+ 3 ...-G...
+ 4 .../....
+ 5 .../....
+ 6 ..E~....
+ 7 ...Ao...
+ 8 ........
+ 9 1.a.b.c.
+10 ....^..d
+
+1 = zona menta
+a = caja azul ●            b = caja azul ▲            c = caja coral ■           d = caja menta ■
+A = cinta entrada          B = cinta final: azul ●    E = cinta salida: ■
+G = cinta salida: azul     ~ = cinta                  / = cinta rampa            - = cinta techo
+o = cinta botón

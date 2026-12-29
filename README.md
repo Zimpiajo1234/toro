@@ -72,7 +72,7 @@ desbloqueados; un nivel abierto solo por el Modo prueba no guarda tiempo (guarda
 la tarjeta final lo dice: solo "Tiempo" y "Modo prueba · este tiempo no se guarda".
 
 Con el Modo prueba encendido aparece junto al interruptor el botón **Benchmark**: un almacén de prueba fuera de la
-progresión que reúne todo el juego de estanterías almacenables, del muelle de carga y de la cinta transportadora (ver abajo). El cronómetro corre, pero no guarda nada:
+progresión que reúne todo el juego de estanterías almacenables, del muelle de carga y de las cintas transportadoras (ver abajo). El cronómetro corre, pero no guarda nada:
 ni récord, ni desbloqueos, ni "Continuar" (el HUD dice "Benchmark", con un discreto "sin récord"). R lo reinicia,
 RePág / AvPág no hacen nada en él y al terminarlo la tarjeta vuelve al inicio. Esc lo deja en pausa detrás del título
 ("Continuar" o el mismo botón lo retoman); apagar el Modo prueba lo descarta.
@@ -228,7 +228,16 @@ Una cinta puede tener **salidas laterales**: bandejas de la misma mesa pegadas a
 encima y el mismo rodapié. La caja **se desvía sola** (un «clac» suave y un giro redondo) a la **primera salida libre cuya
 pista encaja**, según avanza; si no hay ninguna, sigue hasta la final. Ojo: encajar no es ser la suya. Una caja que
 encaja en una pista parcial sale por ella aunque su sitio sea otro: zumba y se queda allí hasta que la devuelves con el
-botón. Así que el orden en que mandas las cajas importa.
+botón. Así que el orden en que mandas las cajas importa. En la parte de techo pueden ir también **en alto**, colgadas de
+sus propias varillas: debajo de ellas no cabe nada.
+
+Una cinta también puede **subir al techo**: una **rampa** de dos casillas, sobre la misma base negra, y una tirada en alto
+**sin base**, colgada de **varillas finas** por los lados, hasta una salida a la altura del **nivel 2**. La caja sube
+inclinándose con la cuesta. La entrada y el botón son los de siempre; las salidas en alto solo las llena la cinta. **Debajo**
+de la parte de techo cabe una caja en el suelo: la carretilla no pasa, pero mete la horquilla **baja** para cogerla o
+dejarla (ahí dentro la horquilla no sube). Y puede **cruzar** por encima de otra cinta de suelo: las dos funcionan a la
+vez, cada una con su color y su botón. Si la rampa o la parte alta tapan la carretilla, se vuelven **fantasma**, como las
+estanterías, y más suave cuando tapan una caja, una zona o la pista de una salida.
 
 El **botón** de la cinta es una **almohadilla en el suelo** junto a la entrada, del **mismo color y estilo que la
 almohadilla de la entrada** (así se sabe de qué cinta es cuando hay varias), con una **flecha de vuelta** crema pintada
@@ -244,8 +253,9 @@ o la caja sobre la mesa; de cara a la entrada desde la almohadilla de al lado, l
 pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunca vuelve); si no, un destello apagado y un
 «no» suave, y nada se mueve. Se pasa por encima como por el suelo, pero nunca se deja una caja en ella. En los niveles
 con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
-una cinta (de (8,2) a (8,0), junto a la estantería de madera del fondo, con una salida lateral «coral» en (9,1) y el
-botón en (7,2), justo al lado de la entrada); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+cintas: la del suelo (de (8,5) a (8,3), con una salida lateral «coral» en (9,4) y el botón en (7,5), justo al lado de la
+entrada) y la que sube (de (13,4) a (6,4), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella, con
+una salida lateral en alto «●» en (9,3) para el coral ●; su botón, en (13,5)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
 
 ## Sonidos de la carretilla
 
@@ -297,7 +307,7 @@ Todos los valores están en tablas con nombre al principio de `src/audio/motor.t
   (de abajo arriba), `zona azul` / `zona ▲` / `zona azul ■` / `zona pila azul,menta`, combinaciones como
   `zona azul + caja coral`, `estantería 3 alturas`, las estanterías almacenables (`estantería frente sur: …`,
   [docs/RACKS.md](docs/RACKS.md)), los camiones (`camión muelle norte: …`, [docs/DOCKS.md](docs/DOCKS.md)) y las cintas
-  (`cinta entrada`, `cinta`, `cinta final: …`, `cinta salida: …`, `cinta botón`, [docs/CONVEYOR.md](docs/CONVEYOR.md)). El `id`
+  (`cinta entrada`, `cinta`, `cinta rampa`, `cinta techo`, `cinta techo + …`, `cinta final: …`, `cinta salida: …`, `cinta botón`, [docs/CONVEYOR.md](docs/CONVEYOR.md)). El `id`
   guarda los mejores tiempos: no lo cambies. Se valida al
   cargar y en `npm test`; `npm run levels -- 25` enseña sus métricas (movimientos mínimos, extra, bloqueos…) y un plan,
   y `dificultad: extra>=2` fija objetivos que los tests comprueban. Añadir o quitar niveles: actualiza la lista

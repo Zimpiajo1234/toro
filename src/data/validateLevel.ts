@@ -7,6 +7,7 @@ import {
   cellKey,
   type BoxKind,
   type ColorId,
+  type ConveyorCell,
   type ConveyorPiece,
   type Facing,
   type LevelBox,
@@ -35,7 +36,8 @@ import {
   type Sortable,
 } from '../core/sorting';
 import { STORAGE_SKINS, STORAGE_SKIN_ORDER, STORAGE_WORDS, baseLevelOf, cellOf, frontOf, slotIdOf, storageSlotsOf } from '../core/storage';
-import { FLOOR_BELT_LEVEL, beltEndLevels, buttonEntriesOf, sideExitsOf } from '../core/conveyors';
+import { RAMP_CELLS, beltCellHeights } from '../core/beltProfile';
+import { FLOOR_BELT_LEVEL, UNDER_CEILING_STACK, beltEndLevels, buttonEntriesOf, sideExitsOf } from '../core/conveyors';
 import { dockRailsOf } from '../core/docks';
 import { GAME_CONFIG } from '../config';
 
@@ -271,11 +273,13 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   const withTrucks = units.some((unit) => unit.skin === 'truck');
   // Conveyor belts (docs/CONVEYOR.md): each a straight run of belt cells from its input (a unit of skin beltIn) to its
   // end exit (one of skin beltOut), the input loaded from the side away from the belt, the end exit fed from the belt's
-  // last cell. Every cell a floor piece for now (the ramp and the ceiling pieces come later: the data already carries
-  // them), a table at FLOOR_BELT_LEVEL (its cells' height, by default), on cells of its own: nothing else stands on a
-  // belt (an obstacle for the body and the load). Its side exits (H3: units of skin beltOut too, always with a cue) stand
-  // beside its cells, one per cell at most, each fed from the cell it touches: that cell and their belt order come from
-  // the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
+  // last cell. All floor pieces, a table at FLOOR_BELT_LEVEL, or (T1) floor pieces or none, a ramp of RAMP_CELLS cells and
+  // a ceiling run of one or more, at CEILING_BELT_LEVEL: its cells' heights follow from that order (beltCellHeights),
+  // whether the raw level repeats them or not. On cells of its own (an obstacle for the body and the load); only under a
+  // ceiling cell something fits (T2, below): a zone, one box, a floor belt crossing or its side exit. Its side exits (H3:
+  // units of skin beltOut too, always with a cue) stand beside its floor cells or its ceiling ones (T3: up there, solid
+  // down to the floor), never a ramp's, one per cell at most, each fed from the cell it touches: that cell and their belt
+  // order come from the map, whatever the raw level says. Its button (H2), if any, is a cell of its own too: a pad on the floor
   // (H2b), driven onto from a free floor cell beside it and pressed standing on it, never an obstacle, where nothing
   // starts and no unit is loaded from (checked once every obstacle is known).
   const conveyors: LevelConveyor[] = arr(r.conveyors, 'conveyors').map((c, i) => {
@@ -290,7 +294,10 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
           : (CONVEYOR_PIECES as readonly string[]).includes(co.piece as string)
             ? (co.piece as ConveyorPiece)
             : fail(`${where}.piece must be ${CONVEYOR_PIECES.join(', ')}`);
-      return { x: int(co.x, `${where}.x`), z: int(co.z, `${where}.z`), piece, height: co.height === undefined ? FLOOR_BELT_LEVEL : num(co.height, `${where}.height`) };
+      return { x: int(co.x, `${where}.x`), z: int(co.z, `${where}.z`), piece, height: co.height === undefined ? NaN : num(co.height, `${where}.height`) };
+    });
+    beltCellHeights(cells.map((cell) => cell.piece)).forEach((height, j) => {
+      if (Number.isNaN(cells[j].height)) cells[j].height = height;
     });
     // Side exits (H3): by unit id, or as `{ unit, cell }` (what validateLevel gives back).
     const exits = arr(o.exits, `${name}.exits`).map((exit, j) => {
@@ -313,17 +320,20 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   const beltOfUnit = new Map<number, number>();
   /** The conveyor of each button pad (by its cell key, H2b): floor, yet nothing starts there. */
   const pads = new Map<string, number>();
+  /** The belt whose ceiling run passes over each cell (by its cell key, T2) and the way it runs: nothing that stands. */
+  const overhead = new Map<string, { belt: number; alongX: boolean }>();
+  /** The same for the belts' floor pieces, and the cells of the side exits off them. */
+  const floorBelts = new Map<string, { belt: number; alongX: boolean }>();
+  const lowExitCells = new Set<string>();
+  /** Where the forklift's body never goes: a floor-standing obstacle, or a ceiling run over the cell. */
+  const solidAt = (k: string) => blocked.has(k) || overhead.has(k);
   /** The base level a belt gives each of its units (by unit index): its height there. */
   const beltBases = new Map<number, number>();
   conveyors.forEach((belt, i) => {
     const name = `conveyors[${i}]`;
     if (conveyors.some((other, j) => j < i && other.id === belt.id)) fail(`duplicate conveyor id "${belt.id}"`);
     if (belt.cells.length === 0) fail(`${name} needs at least one belt cell between its input and its end exit`);
-    belt.cells.forEach((cell, j) => {
-      if (cell.piece !== 'suelo') fail(`${name}.cells[${j}] is a ${cell.piece} piece: only floor belts («suelo») are built so far`);
-      if (cell.height !== FLOOR_BELT_LEVEL)
-        fail(`${name}.cells[${j}] has height ${cell.height}: a floor belt («suelo») is a table at level ${FLOOR_BELT_LEVEL} (the floor of a rack's level-1 slot)`);
-    });
+    checkBeltPieces(name, belt.cells, fail);
     const unitOf = (id: string, skin: StorageSkin, role: string): number => {
       const u = units.findIndex((unit) => unit.id === id);
       if (u < 0 || units[u].skin !== skin) fail(`${name}.${role} "${id}" is not a ${wordsOf(skin).one} (a storage unit of skin ${skin})`);
@@ -355,7 +365,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       const cell = belt.cells.findIndex((c) => Math.abs(c.x - units[u].x) + Math.abs(c.z - units[u].z) === 1);
       if (cell < 0) fail(`${where} "${exit.unit}" touches no side of its belt: a side exit stands right beside one of its belt cells`);
       if (exit.cell >= 0 && exit.cell !== cell) fail(`${where}.cell must be ${cell}: "${exit.unit}" stands beside that belt cell`);
-      const { x, z } = belt.cells[cell];
+      const { x, z, piece } = belt.cells[cell];
+      if (piece === 'rampa') fail(`${names[u]} stands beside the rampa piece at ${x},${z}: side exits open off level pieces («suelo», «techo»), never off a ramp`);
       const toBelt = FACINGS.find((f) => units[u].x + FACING_X[f] === x && units[u].z + FACING_Z[f] === z)!;
       if (units[u].access.kind !== 'belt' || units[u].access.facing !== toBelt)
         fail(`${names[u]} must face ${toBelt}: a side exit takes its box from the belt cell beside it`);
@@ -369,18 +380,27 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
       if (sides[j].cell === sides[j - 1].cell)
         fail(`${name} has two side exits at its belt cell ${x},${z} ("${sides[j - 1].unit}" and "${sides[j].unit}"): one per belt cell, or their order would be undefined`);
     }
+    // Only a low one fits under a ceiling run: off a ceiling cell (T3) it stands as high as the run itself.
+    for (const { u, cell } of sides) if (belt.cells[cell].piece === 'suelo') lowExitCells.add(cellKey(units[u]));
     if (sides.length > 0) belt.exits = sides.map(({ unit, cell }) => ({ unit, cell }));
     for (const cell of belt.cells) {
       const k = cellKey(cell);
       if (!inBounds(cell.x, cell.z)) fail(`${name} leaves the warehouse at ${k}`);
+      // A ceiling cell stands over the floor (T2): what goes under it is checked below, once every belt is known.
+      if (cell.piece === 'techo') {
+        if (doorCells.has(k) || pads.has(k) || overhead.has(k)) fail(`${name} overlaps another obstacle at ${k}`);
+        overhead.set(k, { belt: i, alongX: dx !== 0 });
+        continue;
+      }
       if (blocked.has(k) || doorCells.has(k) || pads.has(k)) fail(`${name} overlaps another obstacle at ${k}`);
       blocked.add(k);
+      if (cell.piece === 'suelo') floorBelts.set(k, { belt: i, alongX: dx !== 0 });
     }
     // Its button (H2b): a pad on a floor cell of its own (never an obstacle: it stays out of `blocked`).
     if (belt.button) {
       const k = cellKey(belt.button);
       if (!inBounds(belt.button.x, belt.button.z)) fail(`${name}.button leaves the warehouse at ${k}`);
-      if (blocked.has(k)) fail(`${name}.button overlaps another obstacle at ${k}`);
+      if (solidAt(k)) fail(`${name}.button overlaps another obstacle at ${k}`);
       const door = doorCells.get(k);
       if (door) fail(`${name}.button at ${k} is where ${names[door[0]]} column ${door[1]} is loaded from: ${PAD_NOT_FRONT}`);
       const other = pads.get(k);
@@ -393,6 +413,14 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     beltBases.set(output, ends.output);
     sides.forEach(({ u }, j) => beltBases.set(u, ends.exits[j]));
   });
+  // Under a ceiling cell (T2): nothing, a floor belt crossing it from side to side, a floor belt's side exit or, checked
+  // with them, a zone and one box on the floor. No other piece of furniture, nor an end of a belt.
+  for (const [k, { belt: i, alongX }] of overhead) {
+    if (!blocked.has(k)) continue;
+    const under = floorBelts.get(k);
+    if (under && under.alongX === alongX) fail(`conveyors[${i}] runs along conveyors[${under.belt}] at ${k}: a ceiling run only crosses over a floor belt, from side to side`);
+    if (!under && !lowExitCells.has(k)) fail(`conveyors[${i}] overlaps another obstacle at ${k}`);
+  }
   units.forEach((unit, u) => {
     if ((unit.skin === 'beltIn' || unit.skin === 'beltOut') && !beltOfUnit.has(u))
       fail(`${names[u]} belongs to no conveyor: a belt's input and end exit come with their belt`);
@@ -418,7 +446,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     if (unit.access.kind !== 'front') return;
     unit.columns.forEach((_, j) => {
       const front = frontOf(unit, j);
-      if (!inBounds(front.x, front.z) || blocked.has(cellKey(front)))
+      if (!inBounds(front.x, front.z) || solidAt(cellKey(front)))
         fail(`${names[u]} column ${j} has no room in front: cell ${front.x},${front.z} is a wall, a shelf, a plant or another rack`);
       const pad = pads.get(cellKey(front));
       if (pad !== undefined) fail(`conveyors[${pad}].button at ${front.x},${front.z} is where ${names[u]} column ${j} is loaded from: ${PAD_NOT_FRONT}`);
@@ -428,7 +456,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   // at least.
   conveyors.forEach((belt, i) => {
     const b = belt.button;
-    if (b && buttonEntriesOf(b, (x, z) => inBounds(x, z) && !blocked.has(cellKey({ x, z }))).length === 0)
+    if (b && buttonEntriesOf(b, (x, z) => inBounds(x, z) && !solidAt(cellKey({ x, z }))).length === 0)
       fail(`conveyors[${i}].button at ${b.x},${b.z} has no free floor beside it to drive onto it from`);
   });
   // Access `door`: every dock door has a guard rail at each end of its run (core/docks dockRailsOf, never written in a
@@ -473,7 +501,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     heading: f.heading === undefined ? 0 : num(f.heading, 'forklift.heading'),
   };
   if (!inBounds(forklift.x, forklift.z)) fail('forklift starts out of bounds');
-  if (blocked.has(cellKey(forklift))) fail('forklift starts inside an obstacle');
+  if (solidAt(cellKey(forklift))) fail('forklift starts inside an obstacle');
   // A door cell holds its truck's character in a .level map: nothing else starts there.
   const forkliftDoor = doorAt(cellKey(forklift));
   if (forkliftDoor) fail(`forklift starts on ${forkliftDoor}: door cells start empty`);
@@ -594,6 +622,8 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     fail(`stackLimit must be between 1 and ${GAME_CONFIG.stack.maxHeight}`);
   if (tallestRecipe > stackLimit) fail(`a zone recipe is taller than stackLimit ${stackLimit}`);
   for (const [k, st] of stacks) {
+    if (st.length > UNDER_CEILING_STACK && overhead.has(k))
+      fail(`stack at ${k} is under the ceiling run of conveyors[${overhead.get(k)!.belt}]: only ${UNDER_CEILING_STACK} box fits there`);
     if (st.length > stackLimit) fail(stackLimit === 1 ? `two boxes share cell ${k}` : `stack at ${k} is taller than stackLimit ${stackLimit}`);
   }
   // Support `stack`: a column never taller than the stack limit.
@@ -722,4 +752,35 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     stackLimit,
     theme: typeof r.theme === 'string' && r.theme ? r.theme : 'default',
   };
+}
+
+/**
+ * The pieces of a belt, from its input on (docs/CONVEYOR.md T1): floor pieces only, or floor pieces (or none), one ramp
+ * of RAMP_CELLS cells and a ceiling run of at least one, each cell at the height that order gives it. A belt climbs once
+ * and never comes down: its high exit is out of the forklift's reach.
+ */
+function checkBeltPieces(name: string, cells: readonly ConveyorCell[], fail: (msg: string) => never): void {
+  const at = (j: number) => `${name}.cells[${j}] (${cells[j].x},${cells[j].z})`;
+  const heights = beltCellHeights(cells.map((c) => c.piece));
+  let ramp = 0;
+  cells.forEach(({ piece }, j) => {
+    const before = cells[j - 1]?.piece;
+    if (piece === 'rampa') {
+      if (before === 'techo') fail(`${at(j)} is a rampa piece after a techo one: a belt never comes back down`);
+      ramp++;
+      return;
+    }
+    if (before === 'rampa' && ramp !== RAMP_CELLS) fail(`${name} has a ramp of ${ramp} cells: a ramp («rampa») takes exactly ${RAMP_CELLS}`);
+    if (piece === 'techo' && ramp === 0) fail(`${at(j)} is a techo piece with no ramp before it: a belt climbs there by a ramp of ${RAMP_CELLS} cells`);
+    if (piece === 'suelo' && ramp > 0) fail(`${at(j)} is a suelo piece after a ${before} one: past its ramp a belt stays at the ceiling`);
+  });
+  if (cells.at(-1)!.piece === 'rampa') {
+    if (ramp !== RAMP_CELLS) fail(`${name} has a ramp of ${ramp} cells: a ramp («rampa») takes exactly ${RAMP_CELLS}`);
+    fail(`${name} ends in its ramp: it needs a techo piece at least before its end exit`);
+  }
+  cells.forEach(({ piece, height }, j) => {
+    if (height === heights[j]) return;
+    if (piece === 'suelo') fail(`${name}.cells[${j}] has height ${height}: a floor belt («suelo») is a table at level ${FLOOR_BELT_LEVEL} (the floor of a rack's level-1 slot)`);
+    fail(`${name}.cells[${j}] has height ${height}: that ${piece} piece is at level ${heights[j]}`);
+  });
 }

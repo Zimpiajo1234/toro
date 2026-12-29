@@ -6,6 +6,7 @@ import { STORAGE_SKINS, hasStorage, storageOf } from '../core/storage';
 import {
   COLOR_IDS,
   DEFAULT_SYMBOL,
+  type BeltRide,
   type BoxState,
   type CellPos,
   type ColorId,
@@ -306,7 +307,7 @@ export class LevelView {
       const view = this.boxViews.get(box.id);
       if (!view) continue;
       if (box.carried) carried = box;
-      view.sync(box, this.forklift.anchor, box.id === target, dt);
+      view.sync(box, this.forklift.anchor, box.id === target, dt, rideOf(snapshot, box.id));
     }
 
     // Teach the goal without words (the optional target hints, P): the zones that would take the carried box breathe,
@@ -510,7 +511,8 @@ export class LevelView {
   /**
    * Ghost every shelf or storage piece (a rack bay, a dock sign) that stands between the camera and the forklift, a
    * box or a zone, so tall furniture never hides what the player needs to see; back to solid once nothing is behind
-   * it. Boxes reaching into a unit (in its levels, the load going in or out) never count: they ghost with it instead;
+   * it (nor, for a high belt piece, the cues of the floor belts' exits: Occluder `reveals`). Boxes reaching into a unit
+   * (in its levels, the load going in or out) never count: they ghost with it instead; one under a ceiling belt does;
    * nor does what a standing dock wall already hides (clipToRoom).
    */
   private updateOccluders(snapshot: GameSnapshot, cameraYaw: number, dt: number): void {
@@ -547,6 +549,8 @@ export class LevelView {
         _actorMax.set(p.x + ZONE_HALF, ZONE.padHeight, p.z + ZONE_HALF);
         resting = hidesBehind(bounds, _actorMin, _actorMax, back);
       }
+      const reveals = this.occluders[i].reveals;
+      for (let k = 0; reveals && k < reveals.length && !actor && !resting; k++) resting = hidesBehind(bounds, reveals[k].min, reveals[k].max, back);
       this.occluderHiding[i] = actor || resting;
       this.occluderSoft[i] = !actor && resting;
       this.occluderDepth[i] = (bounds.min.x + bounds.max.x) * back.x + (bounds.min.z + bounds.max.z) * back.z;
@@ -688,10 +692,24 @@ export class LevelView {
       const view = this.boxViews.get(box.id);
       if (!view) continue;
       if (this.onShelf(box)) {
-        const id = box.slotId!;
+        const id = this.heldAt(snapshot, box);
         view.setGhost(!snapshot.completed && (this.unitOfSlotId(id)?.hidesActorAt(id) ?? false), dt);
       } else if (!this.stacking) view.setGhost(false, dt);
     }
+  }
+
+  /**
+   * The storage slot whose unit holds `box` (one on a shelf) on screen: its own, but for a box riding a belt with a ramp
+   * (T1), which takes its input's slot all the way: once it is over its exit's cell, that exit's.
+   */
+  private heldAt(snapshot: GameSnapshot, box: BoxState): string {
+    for (let i = 0; i < snapshot.conveyors.length; i++) {
+      const { boxId, ride, exitSlotId } = snapshot.conveyors[i];
+      if (!ride || boxId !== box.id || exitSlotId === undefined) continue;
+      const exit = this.slotAt(snapshot, exitSlotId);
+      if (exit && Math.abs(exit.pos.x - box.pos.x) + Math.abs(exit.pos.z - box.pos.z) < 0.5) return exitSlotId;
+    }
+    return box.slotId!;
   }
 
   /** True when the stacked box `view` (resting on `cell`) hides the cabin, a box lid in another cell or a zone pad. */
@@ -966,8 +984,19 @@ function isLocked(boxes: readonly BoxState[], id: string): boolean {
   return false;
 }
 
-/** The footprint of half-size `half` around `p` overlaps `bounds` in XZ. */
-function reachesInto(bounds: Box3, p: Vector3, half: number): boolean {
+/** How far under a volume's bottom a box still counts as resting on it (HOLD_REST: the heights are exact, but floats). */
+const HOLD_REST = 1e-3;
+
+/**
+ * A box standing at `p` (its bottom), of footprint half-size `half`, reaches into `bounds` (any of them): they overlap in
+ * XZ and it is not under them.
+ */
+function reachesInto(bounds: Box3 | readonly Box3[], p: Vector3, half: number): boolean {
+  if (!(bounds instanceof Box3)) {
+    for (let i = 0; i < bounds.length; i++) if (reachesInto(bounds[i], p, half)) return true;
+    return false;
+  }
+  if (p.y < bounds.min.y - HOLD_REST) return false;
   return p.x + half > bounds.min.x && p.x - half < bounds.max.x && p.z + half > bounds.min.z && p.z - half < bounds.max.z;
 }
 
@@ -983,4 +1012,13 @@ function worldBox(min: Vector3, max: Vector3, position: Vector3, rotationY: numb
     out.expandByPoint(new Vector3(p.x * c + p.z * s, p.y, -p.x * s + p.z * c).add(position));
   }
   return [out.min, out.max];
+}
+
+/** How box `id` lies on the belt with a ramp that carries it (ConveyorState.ride), or null. */
+function rideOf(snapshot: GameSnapshot, id: string): BeltRide | null {
+  for (let i = 0; i < snapshot.conveyors.length; i++) {
+    const { boxId, ride } = snapshot.conveyors[i];
+    if (ride && boxId === id) return ride;
+  }
+  return null;
 }
