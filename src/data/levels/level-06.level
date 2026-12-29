@@ -1,0 +1,21 @@
+# 6 · Hueco ocupado
+id: hueco-ocupado
+limit: 1
+ventanas: norte 6-7, oeste 3-4
+dificultad: extra>=1, trampas>=1, repartos=1, estrechas=0
+nota: Los dos azules empiezan cada uno en el hueco del otro: hay que aparcar uno (en el hueco «libre» de arriba o en el suelo) para cambiarlos. El azul ▲ encaja en «azul», pero no es su sitio: no brilla.
+nota: Primera estantería de tres alturas. Los azules van en la columna del extremo para que sus pistas se lean en el lateral desde la cámara inicial. El coral ◆ va a la zona, porque el coral ● solo cabe en «coral».
+
+  01234567890
+0 p..RR.....p
+1 ...........
+2 ...........
+3 ........1..
+4 ..a........
+5 .....b...d.
+6 .......c...
+7 .....^.....
+
+1 = zona ◆
+a = caja menta ■       b = caja amarillo ▲    c = caja coral ◆       d = caja coral ●
+R = estantería frente sur: coral / amarillo / menta | azul + caja azul ▲ / ▲ + caja azul ● / libre

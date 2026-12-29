@@ -4,9 +4,9 @@ El aspecto `rack` del almacenaje común: una estantería de metal con huecos a v
 color / símbolo, que se carga por su frente (acceso `front`, soporte `shelves`: `STORAGE_SKINS.rack`). Las reglas que
 comparte con todo el almacenaje (objetivos y solución única, caja fija, zumbido, «libre», horquilla con F / V, pistas P,
 la luz y el sonido de un acierto) están en docs/STORAGE.md; aquí, lo propio de la estantería: su mueble, su acceso, su
-gramática, su dibujo y su sonido. Hoy solo el nivel especial **Benchmark** (Modo prueba, abajo) usa estanterías: el
-juego trae los niveles 1–3, sin almacenaje (los niveles 4–24 se retiraron el 2026-09-30 para rehacerlos; las recetas de
-pila que usaban 13–18 quedan como sistema heredado).
+gramática, su dibujo y su sonido. Las llevan los niveles 4–7
+(docs/LEVELS.md, «Bloques») y el nivel especial **Benchmark** (Modo prueba, abajo). Las recetas de pila de los
+antiguos niveles 13–18 quedan como sistema heredado.
 
 ## Decisiones
 

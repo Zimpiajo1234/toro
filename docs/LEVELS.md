@@ -4,8 +4,8 @@ Cada nivel es un archivo de texto `src/data/levels/*.level`: un mapa ASCII que s
 leyenda. El registro (`src/data/levels/index.ts`) carga todos los `*.level` (y, por compatibilidad, los `*.json`
 antiguos), los valida al importar y los ordena por su número. Los ids y los números no se pueden repetir.
 
-**Hoy el juego trae los niveles 1–3.** Los niveles 4–24 se retiraron (2026-09-30) para rehacerlos; los sistemas que
-usaban (recetas de pila, símbolos, estanterías almacenables) siguen en el juego, en el formato y en las métricas, y sus
+**Hoy el juego trae los niveles 1–7** (abajo, «Bloques»). Los antiguos 4–24 se retiraron (2026-09-30) y se rehacen; los
+sistemas que usaban (recetas de pila, símbolos, estanterías almacenables) siguen en el juego, en el formato y en las métricas, y sus
 tests usan disposiciones escritas en el propio test (entre ellas varias de los niveles retirados, como «La muestra» de
 abajo). Un progreso guardado con los 24 niveles carga igual: lo desbloqueado y «Continuar» se quedan dentro de los
 niveles que hay y los tiempos de los ids retirados se ignoran (`ProgressStore`; el documento guardado no se reescribe).
@@ -27,6 +27,30 @@ muelle de carga (`docs/DOCKS.md`) y de la cinta transportadora (`docs/CONVEYOR.m
   `*.json` lo trae en `storage` o, como antes, en `racks` / `trucks` (sin cintas). Las cintas, en `LevelData.conveyors`.
 - Modelo de rejilla y búsquedas: `src/data/levels/solver.ts` (el mismo para tests, piloto automático y métricas).
 - Métricas: `src/data/levels/metrics.ts` · Informe: `src/data/levels/report.ts` · Objetivos: `src/data/difficulty.ts`.
+
+## Bloques
+
+El juego final se rehace por bloques (plan del 2026-12-29): cada uno enseña una mecánica ya probada en el Benchmark y
+conserva las anteriores. Cada bloque lo prueba el usuario antes de empezar el siguiente.
+
+| Bloque | Niveles | Mecánica nueva | Estado |
+|---|---|---|---|
+| — | 1–3 | Suelo: coger, llevar y dejar | hechos, no se tocan |
+| N1 | 4–7 | Estanterías almacenables | hechos |
+| N2 | 8–11 | Camión: orden de carga | por diseñar |
+| N3 | 12–15 | Cinta de suelo: salidas y botón | por diseñar |
+| N4 | 16–19 | Cinta de techo: rampa, cruces y salidas en alto | por diseñar |
+| N5 | 20–22 | Todo mezclado | por diseñar |
+
+Reglas de todos: reparto único, mínimo exacto, 0 callejones, ninguna casilla estrecha, y tres casillas libres entre las
+cintas y las paredes. El primer nivel de cada bloque es fácil y enseña su mecánica sin texto.
+
+| N1 | Qué enseña | Tamaño | Cajas | Movimientos | Extra |
+|---|---|---|---|---|---|
+| 4 · Primera balda | subir la horquilla (F / V); solo colores | 9×7 | 3 | 3 | 0 |
+| 5 · Pistas a medias | deducir con pistas parciales; símbolos | 10×8 | 5 | 5 | 0 |
+| 6 · Hueco ocupado | tres alturas; aparcar para cambiar dos cajas | 11×8 | 6 | 7 | 1 |
+| 7 · Por la otra cara | girar la cámara y rodear una estantería de espaldas | 13×10 | 8 | 10 | 2 |
 
 ## Un ejemplo: «La muestra» (el antiguo nivel 23)
 
@@ -270,7 +294,7 @@ frente (o de su puerta) y una caja sacada de ellas sale marcha atrás.
 | `cinta` | Cintas transportadoras (alias `cintas`; en el informe: sus casillas por pieza, sus salidas finales con pista, sus salidas laterales y sus botones; columna «cinta» = cintas / casillas; `docs/CONVEYOR.md`). Dejar en la entrada es un movimiento que pone la caja en la salida que le toca (la primera lateral libre que encaja o la final); el viaje no cuenta. Sin botón solo se manda su caja destinada; con botón, cualquiera (una equivocada aparca allí), y sacarla de la salida es pulsar el botón (0, subido a su almohadilla) y cogerla de la entrada: un movimiento con lo que siga. La almohadilla del botón es suelo para «estrechas» y «libre», pero nunca un sitio para una caja ni para coger o dejar desde ella. |
 | `cajas`, `zonas` | Cuántas hay. |
 
-Coste: `npm run levels` mide los 3 niveles y el Benchmark, todos exactos, en unos segundos (sobre todo la búsqueda de
+Coste: `npm run levels` mide los 7 niveles y el Benchmark, todos exactos, en unos segundos (sobre todo la búsqueda de
 callejones; el mínimo de movimientos, menos de 1 s por nivel; con los 24 niveles de antes eran ~15 s).
 
 ## Mínimos del contador de movimientos
@@ -291,7 +315,7 @@ archivo vive en `src/data` y no junto a los niveles porque todo `*.json` de `src
   juego real es algo más permisivo, así que terminar en menos es posible y también cuenta como «mínimo»). Si el
   presupuesto se agota, `"exact": false` y `moves` es solo una cota inferior demostrada: el HUD y la tarjeta la
   enseñan como "mín. ≥ 10", u omiten el mínimo si `moves.showLowerBound` es `false` en `gameConfig.json`. Para
-  convertirla en exacta, sube `--estados`. Hoy los 3 niveles y el Benchmark son exactos (1, 2, 3 y 16).
+  convertirla en exacta, sube `--estados`. Hoy los 7 niveles y el Benchmark son exactos (1, 2, 3, 3, 5, 7, 10 y 16).
 - **Comprobarlo:** `npm run levels -- --minimos --check` solo dice si el archivo está al día (código de salida 1 si
   no); `npm test` lo recalcula (`src/data/levels/minimums.test.ts`) y falla con «run `npm run levels -- --minimos`»
   cuando un nivel (o el solver) cambió y el archivo se quedó atrás. No se edita a mano.
@@ -340,7 +364,7 @@ sin estanterías, camiones o cintas). `callejones` también se puede pedir
 
 ```bash
 npm run levels                  # todos (los del juego y luego los especiales): mapa, leyenda y métricas de cada
-                                #   nivel + tabla resumen, con la cabecera «Toro · 3 niveles + 1 especial»
+                                #   nivel + tabla resumen, con la cabecera «Toro · 7 niveles + 1 especial»
 npm run levels -- 3             # uno en detalle (por número, #posición, id o archivo): texto, métricas,
                                 #   objetivos, un plan mínimo movimiento a movimiento y las casillas estrechas
 npm run levels -- benchmark     # igual con un nivel especial (su id, su número 100 o su archivo)

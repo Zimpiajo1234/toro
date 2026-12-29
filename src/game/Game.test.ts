@@ -581,8 +581,8 @@ describe('Game "Continuar" with an older save', () => {
     const { game, store } = setup();
     expect(store.get()).toMatchObject({ screen: 'title', levelIndex: last, levelName: LEVELS[last].name, canContinue: true });
     expect(current().level.id).toBe(LEVELS[last].id);
-    // The dots are the levels left: all open, with their own times (the removed ids are ignored).
-    expect(store.get().levels.map((l) => [l.id, l.unlocked, l.bestMs])).toEqual(LEVELS.map((l, i) => [l.id, true, 60_000 + i * 1000]));
+    // The dots are the levels left: all open, with their own times (the removed ids are ignored, the new levels have none).
+    expect(store.get().levels.map((l) => [l.id, l.unlocked, l.bestMs])).toEqual(LEVELS.map((l, i) => [l.id, true, OLD_GAME_IDS.includes(l.id) ? 60_000 + i * 1000 : null]));
     game.start();
     expect(store.get()).toMatchObject({ screen: 'playing', levelIndex: last });
     expect(current().level.id).toBe(LEVELS[last].id);

@@ -460,7 +460,7 @@ describe('npm run levels report', () => {
   it('selects levels by order, #position, id or file name', () => {
     const sources = [...LEVEL_SOURCES, SAMPLE_SOURCE];
     const ids = (args: string[]) => selectSources(sources, args).map((s) => s.level.id);
-    expect(ids(['23', '#1', 'dos-colores', 'level-03', 'level-02.level', 'muestra', '#4'])).toEqual([
+    expect(ids(['23', '#1', 'dos-colores', 'level-03', 'level-02.level', 'muestra', `#${sources.length}`])).toEqual([
       'la-muestra',
       'primer-encargo',
       'dos-colores',

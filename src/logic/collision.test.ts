@@ -336,9 +336,11 @@ describe('CollisionWorld dock doors (docs/DOCKS.md)', () => {
   it('levels without trucks: no rails and the very same static world as before', () => {
     for (const level of LEVELS) {
       expect(dockRailsOf(level)).toEqual([]);
+      // A rack's cells are the storage's own statics: the world below has none.
+      if (storageColumnsOf(level).length > 0) continue;
       const hw = level.size.width / 2;
       const hd = level.size.depth / 2;
-      // The world as it was built before the rails: shelves, plants and racks only.
+      // The world as it was built before the rails: shelves and plants only.
       const inset = (1 - PLANT_SIZE) / 2;
       const statics: Rect[] = [
         ...level.shelves.map((s) => ({ minX: s.x - hw, minZ: s.z - hd, maxX: s.x + s.w - hw, maxZ: s.z + s.d - hd })),

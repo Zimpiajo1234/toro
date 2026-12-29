@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COLOR_IDS, forwardOf, type ColorId, type LevelData, type SymbolId } from '../../core/types';
 import { degToRad } from '../../core/math';
 import { usesSymbols } from '../../core/sorting';
+import { hasStorage } from '../../core/storage';
 import { parseLevel, renderLevel } from '../asciiLevel';
 import { formatRange, formatTarget } from '../difficulty';
 import { validateLevel } from '../validateLevel';
@@ -100,7 +101,8 @@ function hiddenItems(level: LevelData): string[] {
     near.some(([dx, dz]) => blocks(x + dx, z + dz, false)) || far.some(([dx, dz]) => blocks(x + dx, z + dz, true));
   const buttons = (level.conveyors ?? []).flatMap((c) => (c.button ? [{ id: `botón ${c.id}`, ...c.button }] : []));
   return [...level.zones, ...level.boxes, ...buttons, { id: 'forklift', ...level.forklift }]
-    .filter((item) => inFront(item.x, item.z))
+    // A box in a rack slot is seen through its open frame or by turning the camera (docs/RACKS.md): racks are never opaque.
+    .filter((item) => !('level' in item && item.level !== undefined) && inFront(item.x, item.z))
     .map((item) => `${item.id}@${item.x},${item.z}`);
 }
 
@@ -114,8 +116,7 @@ const shortestOf = (level: LevelData) => {
   return result;
 };
 /**
- * Chapters: classic (no stacking, no symbols), stacking, sorting by color + symbol; each starts small again. Today only
- * classic levels ship (levels 4–24 are being redone), so the other two are empty.
+ * Chapters: classic (no stacking, no symbols), stacking, sorting by color + symbol; each starts small again.
  */
 const CLASSIC = LEVELS.filter((l) => (l.stackLimit ?? 1) === 1 && !usesSymbols(l));
 const STACKING = LEVELS.filter((l) => (l.stackLimit ?? 1) > 1);
@@ -221,13 +222,17 @@ describe('level registry', () => {
 /**
  * The shipped levels, by order. Saved best times, rankings, unlocks and "Continuar" are keyed by these ids (and the
  * order decides the play order), so this list only changes on purpose: adding, removing or re-ordering a level
- * means updating it here in the same change. Levels 4–24 were removed on 2026-09-30 to be redone (saves that name
+ * means updating it here in the same change. The first levels 4–24 were removed on 2026-09-30 and are being redone with new ids (saves that name
  * them still load: src/storage/ProgressStore.test.ts, src/game/Game.test.ts).
  */
 const SHIPPED: readonly (readonly [number, string])[] = [
   [1, 'primer-encargo'],
   [2, 'dos-colores'],
   [3, 'rincon-tranquilo'],
+  [4, 'primera-balda'],
+  [5, 'pistas-a-medias'],
+  [6, 'hueco-ocupado'],
+  [7, 'por-la-otra-cara'],
 ];
 
 describe('level files (.level, docs/LEVELS.md)', () => {
@@ -439,7 +444,8 @@ describe('solvability', () => {
     const plan = shortestOf(level).plan!;
     const result = deadEnds(level, { plan, maxStates: plan.length + 1 });
     expect(result.explored).toBe(plan.length + 1);
-    expect(result).toMatchObject({ found: 0, unknown: 0, deepChecks: 0 });
+    // With storage, a box on its destiny locks: that move cannot be undone, so it gets the full check instead, and passes.
+    expect(result).toMatchObject({ found: 0, unknown: 0, ...(hasStorage(level) ? {} : { deepChecks: 0 }) });
     expect(result.checked).toBeGreaterThan(result.explored);
   });
 });
