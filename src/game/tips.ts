@@ -13,8 +13,8 @@ export interface TipFrame {
   rotated: boolean;
   /** A fork step took effect at a storage column (ForkStepWatcher). */
   forkStepped: boolean;
-  /** The forklift works at a storage column with more than one level. */
-  atStorage: boolean;
+  /** A box has been picked up in this attempt. */
+  picked: boolean;
 }
 
 export interface TipHost {
@@ -28,7 +28,7 @@ export interface TipHost {
 
 /**
  * The tips Toro gives in a level (LevelData.tips), one at a time, each at most once per attempt and where it is needed:
- * `camera` as the level starts, `forks` the first time the forklift works at a storage column. A tip leaves
+ * `camera` as the level starts, `forks` as the first box is picked up, on the way to the rack. A tip leaves
  * after TIP_SHOW_SEC, or before if the player does what it says or closes it. One that left on its own is learned only if
  * the player does it later in the attempt; if not, the next attempt gives it again. Doing it beforehand in the same attempt means the tip is not needed there; it
  * does not count as learned, so a stray Q in level 1 never silences the camera tip of a later level.
@@ -73,7 +73,7 @@ export class TipGuide {
     }
     this.rest = Math.max(0, this.rest - dt);
     if (this.rest > 0) return;
-    const next = this.pending.find((tip) => tip === 'camera' || frame.atStorage);
+    const next = this.pending.find((tip) => tip === 'camera' || frame.picked);
     if (next === undefined) return;
     this.pending = this.pending.filter((tip) => tip !== next);
     if (!this.host.wanted(next)) return;

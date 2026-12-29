@@ -583,7 +583,7 @@ export class Game implements GameActions {
       this.tips.update(dt, {
         rotated: input.rotateCamera !== 0,
         forkStepped: forkStep !== 0,
-        atStorage: (snapshot.hint.storage?.levels ?? 0) > 1,
+        picked: this.workAtStake,
       });
     }
 

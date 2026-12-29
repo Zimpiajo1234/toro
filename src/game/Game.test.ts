@@ -1386,15 +1386,17 @@ describe('Game: Toro tips', () => {
     expect(store.get().tip).toBe('camera');
   });
 
-  it('forks: the first time at a rack; only a step that takes effect closes it', () => {
+  it('forks: as the first box is picked up; only a step that takes effect closes it', () => {
     const { game, store } = setup();
     game.start(FORKS);
     tap('KeyQ', 'q'); // no camera tip in the way
     advance(3);
     expect(store.get().tip).toBeNull();
-    sim.storage = atRack();
+    emit({ type: 'boxPicked', boxId: 'b1', fromZoneId: null, level: 0 });
     advance(0.1);
     expect(store.get().tip).toBe('forks');
+    sim.storage = atRack();
+    advance(0.1);
     tap('KeyV', 'v'); // already at the bottom
     expect(store.get().tip).toBe('forks');
     tap('KeyF', 'f');

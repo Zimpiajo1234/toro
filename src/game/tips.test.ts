@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LevelTip } from '../core/types';
 import { TIP_DELAY_SEC, TIP_GAP_SEC, TIP_SHOW_SEC, TipGuide, type TipFrame } from './tips';
 
-const IDLE: TipFrame = { rotated: false, forkStepped: false, atStorage: false };
+const IDLE: TipFrame = { rotated: false, forkStepped: false, picked: false };
 
 function guide(known: LevelTip[] = []) {
   const log: string[] = [];
@@ -22,12 +22,12 @@ describe('TipGuide', () => {
     expect(tips.current).toBeNull();
     tips.update(TIP_DELAY_SEC, IDLE);
     expect(tips.current).toBe('camera');
-    // At a rack meanwhile: the forks tip waits its turn.
-    tips.update(1, { ...IDLE, atStorage: true });
+    // A box picked meanwhile: the forks tip waits its turn.
+    tips.update(1, { ...IDLE, picked: true });
     expect(tips.current).toBe('camera');
-    tips.update(0.01, { ...IDLE, atStorage: true, rotated: true });
+    tips.update(0.01, { ...IDLE, picked: true, rotated: true });
     expect(tips.current).toBeNull();
-    tips.update(TIP_GAP_SEC, { ...IDLE, atStorage: true });
+    tips.update(TIP_GAP_SEC, { ...IDLE, picked: true });
     expect(tips.current).toBe('forks');
     expect(log).toEqual(['show camera', 'learned camera', 'show null', 'show forks']);
   });
@@ -51,8 +51,8 @@ describe('TipGuide', () => {
     const { tips, log } = guide(['camera']);
     tips.load(['forks', 'camera']);
     tips.update(5, IDLE);
-    tips.update(0.1, { ...IDLE, atStorage: true, forkStepped: true });
-    tips.update(5, { ...IDLE, atStorage: true });
+    tips.update(0.1, { ...IDLE, picked: true, forkStepped: true });
+    tips.update(5, { ...IDLE, picked: true });
     expect(log).toEqual([]);
   });
 
@@ -61,7 +61,7 @@ describe('TipGuide', () => {
     tips.load(['camera']);
     tips.update(5, IDLE);
     tips.load(undefined);
-    tips.update(5, { rotated: true, forkStepped: true, atStorage: true });
+    tips.update(5, { rotated: true, forkStepped: true, picked: true });
     tips.dismiss();
     expect(log).toEqual(['show camera', 'show null']);
   });

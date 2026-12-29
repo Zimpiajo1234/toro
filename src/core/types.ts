@@ -295,7 +295,7 @@ export interface LevelConveyor {
 
 /**
  * The tips a level may give (`ayuda:` in a `.level`), in canonical order: `forks`, raising and lowering them with F / V
- * the first time the forklift works at a storage column; `camera`, turning it with Q / E as the level starts.
+ * as the first box is picked up; `camera`, turning it with Q / E as the level starts.
  */
 export const LEVEL_TIPS = ['forks', 'camera'] as const;
 export type LevelTip = (typeof LEVEL_TIPS)[number];
