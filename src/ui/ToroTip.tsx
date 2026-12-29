@@ -9,10 +9,10 @@ import type { GameActions, UIState } from './uiState';
 /** What Toro says in each tip. Keyboard and mouse only, like the control hint (it never advertises the gamepad). */
 const TIPS: Readonly<Record<LevelTip, { title: string; text: ReactNode }>> = {
   camera: {
-    title: '¡Mira por detrás!',
+    title: '¡Gira la cámara!',
     text: (
       <>
-        Hay cajas tapadas. Gira la cámara con <Keycap>Q</Keycap> y <Keycap>E</Keycap>
+        <Keycap>Q</Keycap> y <Keycap>E</Keycap> para ver el otro lado
       </>
     ),
   },
@@ -20,7 +20,7 @@ const TIPS: Readonly<Record<LevelTip, { title: string; text: ReactNode }>> = {
     title: '¡Sube la horquilla!',
     text: (
       <>
-        <Keycap>F</Keycap> sube y <Keycap>V</Keycap> baja
+        Cuando estés en la marca, dale a <Keycap>F</Keycap> para subir y a <Keycap>V</Keycap> para bajar
       </>
     ),
   },
@@ -29,7 +29,7 @@ const TIPS: Readonly<Record<LevelTip, { title: string; text: ReactNode }>> = {
 /**
  * Toro's tip: a small card in the top-left corner with its face, the first time a level needs a control (game/tips.ts
  * decides when; `UIState.tip`). It never stops the game nor takes the focus (Space keeps picking and dropping) and goes
- * on its own once the player does what it says, or with its ×. It reserves no camera band: the view must not move for it.
+ * on its own after a few seconds, once the player does what it says, or with its ×. It reserves no camera band: the view must not move for it.
  */
 export function ToroTip({ store, actions, show }: { store: Store<UIState>; actions: GameActions; show: boolean }) {
   const tip = useStore(store, (s) => s.tip);

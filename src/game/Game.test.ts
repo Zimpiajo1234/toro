@@ -1341,14 +1341,13 @@ describe('Game: Toro tips', () => {
     });
   });
 
-  it('the rack block gives them where they are needed: forks in its first level, camera in the level with a rack turned away', () => {
+  it('the first level with a rack gives both: the camera and the forks', () => {
     expect(LEVELS.filter((l) => l.tips).map((l) => [l.id, l.tips])).toEqual([
-      ['primera-balda', ['forks']],
-      ['por-la-otra-cara', ['camera']],
+      ['primera-balda', ['forks', 'camera']],
     ]);
   });
 
-  it('camera: pops up with its sound soon after the level starts; Q or E closes it for good', () => {
+  it('camera: pops up with its sound soon after the level starts; it leaves after 4 s, sooner and for good with Q or E', () => {
     const sound = boops();
     const { game, store } = setup();
     advance(3); // the level may be behind the title: nothing there
@@ -1358,16 +1357,19 @@ describe('Game: Toro tips', () => {
     advance(1.5);
     expect(store.get().tip).toBe('camera');
     expect(sound).toHaveBeenCalledTimes(1);
-    advance(5); // it waits for the player
+    advance(4);
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual([]); // not done yet: the next attempt gives it again
+    game.restart();
+    advance(2);
     expect(store.get().tip).toBe('camera');
-    expect(learned()).toEqual([]);
     tap('KeyQ', 'q');
     expect(store.get().tip).toBeNull();
     expect(learned()).toEqual(['camera']);
     game.restart();
     advance(3);
     expect(store.get().tip).toBeNull();
-    expect(sound).toHaveBeenCalledTimes(1);
+    expect(sound).toHaveBeenCalledTimes(2);
     sound.mockRestore();
   });
 
@@ -1387,6 +1389,7 @@ describe('Game: Toro tips', () => {
   it('forks: the first time at a rack; only a step that takes effect closes it', () => {
     const { game, store } = setup();
     game.start(FORKS);
+    tap('KeyQ', 'q'); // no camera tip in the way
     advance(3);
     expect(store.get().tip).toBeNull();
     sim.storage = atRack();

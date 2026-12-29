@@ -49,7 +49,7 @@ mecánica jugando; donde hace falta un control nuevo, Toro lo dice en un aviso c
 
 | N1 | Qué enseña | Tamaño | Cajas | Movimientos | Extra |
 |---|---|---|---|---|---|
-| 4 · Primera balda | subir la horquilla (F / V); solo colores | 9×7 | 3 | 3 | 0 |
+| 4 · Primera balda | subir la horquilla (F / V) y girar la cámara (Q / E), con avisos; solo colores | 9×7 | 3 | 3 | 0 |
 | 5 · Pistas a medias | deducir con pistas parciales; símbolos | 10×9 | 5 | 5 | 0 |
 | 6 · Hueco ocupado | tres alturas; aparcar para cambiar dos cajas | 11×9 | 6 | 7 | 1 |
 | 7 · Por la otra cara | girar la cámara y rodear una estantería de espaldas | 13×10 | 8 | 10 | 2 |
@@ -96,7 +96,7 @@ Claves de la cabecera (sin distinguir mayúsculas ni tildes):
 | `limit` (`límite`) | `limit: 2` | Altura máxima de pila (1–3). Sin ella: 3 si el nivel apila (zona con pila o pila inicial), si no 1. |
 | `ventanas` | `ventanas: norte 2-4, oeste 3` | Casillas del muro (norte: columnas `x`; oeste: filas `z`). En el orden escrito. |
 | `rumbo` | `rumbo: 135` | Solo para un rumbo no cardinal, en grados. La flecha del mapa debe ser la dirección más cercana. |
-| `ayuda` | `ayuda: horquilla, cámara` | Avisos de Toro en este nivel: `horquilla` (F / V, al ponerse por primera vez delante de un almacenaje; el nivel tiene que tener uno) y `cámara` (Q / E, al empezar). Solo donde el control hace falta por primera vez. |
+| `ayuda` | `ayuda: horquilla, cámara` | Avisos de Toro en este nivel: `horquilla` (F / V, al ponerse por primera vez delante de un almacenaje; el nivel tiene que tener uno) y `cámara` (Q / E, al empezar). Se van solos a los 4 s. Solo donde el control hace falta por primera vez. |
 | `tema` | `tema: default` | Tema visual registrado en `src/themes` (por defecto `default`). |
 | `dificultad` | `dificultad: extra>=2, bloqueos>=1` | Objetivos medibles que los tests comprueban (ver abajo). |
 | `nota` | `nota: la trampa clásica` | Texto libre; se puede repetir. El formateador la conserva (no hay comentarios `//`). |

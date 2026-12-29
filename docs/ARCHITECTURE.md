@@ -502,8 +502,8 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
 - Toro's tips (`LevelData.tips`, `ayuda:` in a `.level`; `game/tips.ts` `TipGuide` → `UIState.tip` → `ui/ToroTip.tsx`):
   a small card (Toro's face, keycaps, ×) in the top-left corner with `AudioEngine.tip` (two rising boops, never the bell),
   one at a time, at most once per attempt: `camera` ~1.2 s into the level, `forks` the first time `hint.storage` has more
-  than one level. It leaves when the player does it (a camera step; a fork step that took effect) or closes it, and is
-  then learned (`ProgressStore.learnTip`, `learnedTips`, additive); doing it before the tip shows skips it for that
+  than one level. It leaves after 4 s, when the player does it (a camera step; a fork step that took effect) or closes it;
+  done (even after it left, in the same attempt) or closed, it is learned (`ProgressStore.learnTip`, `learnedTips`, additive); doing it before the tip shows skips it for that
   attempt only. Test mode always gives them and saves nothing. It takes no focus and reserves no camera band.
 - Target hints (`Settings.targetHints`, persisted, additive, default off; P on the title and while playing,
   `Game.toggleHints` → `GameRenderer.setTargetHints` → `LevelView.setTargetHints`, set at mount and on every toggle,

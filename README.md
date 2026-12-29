@@ -48,9 +48,9 @@ Para un envoltorio de escritorio, servir `dist/` por http o protocolo propio, no
 | U (inicio) | Activar / desactivar el **Modo prueba**: todos los niveles abiertos (también el interruptor del pie de la pantalla de inicio) |
 | RePág / AvPág · las dos teclas a la derecha de la P ([ / ] en teclado inglés; también con AltGr) | Solo en Modo prueba: nivel anterior / siguiente (al instante; si ya has movido una caja, mantén pulsada la tecla un momento, como R). En teclado español la segunda es la tecla +, que hace zoom: ahí el nivel siguiente es AltGr + esa tecla o AvPág |
 
-**Avisos de Toro**: la primera vez que un nivel necesita un control nuevo (subir la horquilla en el 4, girar la cámara en
-el 7) sale una tarjeta con su cara, un sonido corto y las teclas. No para el juego: se va sola al hacerlo, o con su ×, y
-no vuelve a salir (en Modo prueba sale siempre).
+**Avisos de Toro**: la primera vez que un nivel necesita un control nuevo (girar la cámara y subir la horquilla,
+los dos en el 4) sale una tarjeta con su cara, un sonido corto y las teclas. No para el juego: se va sola a los 4 segundos, al
+hacerlo o con su ×, y una vez hecho no vuelve a salir (en Modo prueba sale siempre).
 
 **Zoom** (mientras juegas): **+** acerca y **−** aleja la cámara (las teclas que escriben + y − en cualquier
 distribución, y las del teclado numérico), igual que pellizcar en el trackpad o en la pantalla táctil. Sube y baja con
