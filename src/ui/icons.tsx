@@ -102,6 +102,44 @@ export function SparkleIcon({ className }: IconProps) {
   );
 }
 
+/** × — closes a card. */
+export function CloseIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" aria-hidden="true" focusable="false" {...LINE}>
+      <path d="M7 7l10 10M17 7L7 17" />
+    </svg>
+  );
+}
+
+/**
+ * Toro's face: the forklift seen from the front (render/builders/forklift: roof and beacon, posts, hood, headlight eyes),
+ * its eyes larger than on the model so they read at this size, and a small smile. Colours: the theme's forklift
+ * (`--toro-*`, themeCssVars).
+ */
+export function ToroFace({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 72 72" aria-hidden="true" focusable="false">
+      <path className="toro-face__beacon" d="M31 11v-2a5 5 0 0 1 10 0v2z" />
+      <rect className="toro-face__seat" x="27" y="24" width="18" height="18" rx="5" />
+      <path className="toro-face__post" d="M17 15v28M55 15v28" />
+      <rect className="toro-face__wheel" x="7" y="50" width="11" height="15" rx="4.5" />
+      <rect className="toro-face__wheel" x="54" y="50" width="11" height="15" rx="4.5" />
+      <rect className="toro-face__body" x="10" y="10.5" width="52" height="7" rx="3.5" />
+      <rect className="toro-face__body" x="12" y="36" width="48" height="25" rx="9" />
+      <path className="toro-face__smile" d="M30.5 51.5q5.5 4.6 11 0" />
+      {[20.5, 51.5].map((x) => (
+        <g key={x}>
+          <circle className="toro-face__rim" cx={x} cy="38" r="9.5" />
+          <g className="toro-face__eye">
+            <circle className="toro-face__light" cx={x} cy="38" r="7.4" />
+            <circle className="toro-face__pupil" cx={x} cy="38.6" r="3.3" />
+          </g>
+        </g>
+      ))}
+    </svg>
+  );
+}
+
 /** Tiny side-view forklift carrying a box: the game's mark on the title screen. */
 export function ToroMark({ className }: IconProps) {
   return (

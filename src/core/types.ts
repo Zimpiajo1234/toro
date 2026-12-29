@@ -293,6 +293,13 @@ export interface LevelConveyor {
   button?: CellPos;
 }
 
+/**
+ * The tips a level may give (`ayuda:` in a `.level`), in canonical order: `forks`, raising and lowering them with F / V
+ * as the first box is picked up; `camera`, turning it with Q / E as the level starts.
+ */
+export const LEVEL_TIPS = ['forks', 'camera'] as const;
+export type LevelTip = (typeof LEVEL_TIPS)[number];
+
 export interface LevelData {
   id: string;
   /** Sort key. Levels are played in ascending order. */
@@ -327,6 +334,11 @@ export interface LevelData {
    * validateLevel always fills it; hand-built LevelData without it counts as 1.
    */
   stackLimit?: number;
+  /**
+   * The tips Toro gives here (game/tips.ts), where the level first needs them; in LEVEL_TIPS order. Omitted when it
+   * gives none (validateLevel never adds an empty list).
+   */
+  tips?: LevelTip[];
   /** Theme id registered in src/themes (checked by src/integration/themes.test.ts). Defaults to 'default'. */
   theme: string;
 }

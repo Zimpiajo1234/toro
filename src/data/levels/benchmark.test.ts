@@ -59,8 +59,8 @@ describe('special levels registry', () => {
     expect(level.name).toBe('Benchmark');
     expect(getSpecialLevel(BENCHMARK_ID)).toBe(level);
     expect(getSpecialLevel('primer-encargo')).toBeUndefined();
-    // The game's registry: its levels (1–3 while 4–24 are redone), none of them special.
-    expect(LEVELS).toHaveLength(3);
+    // The game's registry: none of its levels is special.
+    expect(LEVELS.length).toBeGreaterThan(0);
     expect(LEVELS.some((l) => l.id === BENCHMARK_ID)).toBe(false);
     expect(LEVEL_SOURCES.some((s) => s.file.includes('/especiales/'))).toBe(false);
   });

@@ -527,6 +527,124 @@
   opacity: 0.6;
 }
 
+/* ---------- Toro's tip ---------------------------------------------------- */
+
+/* Under the level pill, in the corner the isometric floor leaves free: Toro's face and what to press. */
+.tip {
+  position: absolute;
+  top: calc(max(var(--ui-gap), env(safe-area-inset-top, 0px)) + 60px);
+  left: max(var(--ui-gap), env(safe-area-inset-left, 0px));
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 318px;
+  max-width: calc(100% - 32px);
+  padding: 14px 40px 14px 14px;
+  color: var(--ui-text);
+}
+.tip__face {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: var(--ui-accent-soft);
+}
+.tip__toro {
+  width: 60px;
+  height: 60px;
+}
+.tip__title,
+.tip__text {
+  margin: 0;
+}
+.tip__title {
+  font-size: 16px;
+  font-weight: 800;
+}
+.tip__text {
+  margin-top: 4px;
+  color: var(--ui-text-soft);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.7;
+}
+.tip__close {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  color: var(--ui-text-soft);
+}
+.tip__close:hover {
+  color: var(--ui-text);
+  background: var(--ui-quiet-hover);
+}
+.tip__close-icon {
+  width: 16px;
+  height: 16px;
+}
+.toro-face__body {
+  fill: var(--toro-body);
+  stroke: var(--toro-accent);
+  stroke-width: 1.8;
+}
+.toro-face__post {
+  fill: none;
+  stroke: var(--toro-accent);
+  stroke-width: 3.4;
+}
+.toro-face__seat {
+  fill: var(--toro-seat);
+}
+.toro-face__beacon {
+  fill: var(--toro-beacon);
+}
+.toro-face__wheel,
+.toro-face__pupil {
+  fill: var(--toro-dark);
+}
+.toro-face__rim {
+  fill: var(--toro-accent);
+}
+.toro-face__light {
+  fill: var(--toro-light);
+}
+.toro-face__smile {
+  fill: none;
+  stroke: var(--toro-dark);
+  stroke-width: 2.4;
+  stroke-linecap: round;
+}
+.toro-face__eye {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toro-face__eye {
+    animation: toro-blink 4.2s ease-in-out 0.6s infinite;
+  }
+  /* It tilts its head once as it pops up. */
+  .tip__toro {
+    animation: tip-hello 900ms var(--ui-ease) 180ms backwards;
+  }
+}
+@keyframes tip-hello {
+  from {
+    rotate: -14deg;
+    scale: 0.86;
+  }
+  45% {
+    rotate: 6deg;
+    scale: 1.04;
+  }
+}
+
 /* ---------- Sound notice (M, B or P pressed in a level) -------------------- */
 
 /* Brief top-center pill in the HUD's style; it fades away on its own (the HUD stays three items). */
@@ -1063,6 +1181,9 @@
     grid-area: timer;
   }
   .notice {
+    top: calc(max(var(--ui-gap), env(safe-area-inset-top, 0px)) + 100px);
+  }
+  .tip {
     top: calc(max(var(--ui-gap), env(safe-area-inset-top, 0px)) + 100px);
   }
 }

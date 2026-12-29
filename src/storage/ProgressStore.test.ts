@@ -147,6 +147,22 @@ describe('ProgressStore — levels & settings', () => {
     expect(p.getSettings()).toEqual({ muted: true, showTimer: false, showMoves: true, showObjectives: true, testMode: false, reverseBeep: true, targetHints: false });
   });
 
+  it('remembers the tips already learned; an older save has none, and junk is ignored', () => {
+    const storage = new FakeStorage();
+    const p = new ProgressStore(storage, KEY, IDS);
+    expect(p.hasLearnedTip('camera')).toBe(false);
+    p.learnTip('camera');
+    const writes = storage.writes;
+    p.learnTip('camera');
+    expect(storage.writes).toBe(writes);
+    const again = new ProgressStore(storage, KEY, IDS);
+    expect(again.hasLearnedTip('camera')).toBe(true);
+    expect(again.hasLearnedTip('forks')).toBe(false);
+    expect(again.hasProgress()).toBe(false); // a tip is not progress
+    expect(parseProgress(JSON.stringify({ version: PROGRESS_VERSION })).learnedTips.size).toBe(0);
+    expect([...parseProgress(JSON.stringify({ version: PROGRESS_VERSION, learnedTips: ['forks', 3, null, ''] })).learnedTips]).toEqual(['forks']);
+  });
+
   it('only writes when something changes', () => {
     const storage = new FakeStorage();
     const p = new ProgressStore(storage, KEY, IDS);

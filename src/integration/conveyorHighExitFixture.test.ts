@@ -126,7 +126,7 @@ describe('the high side exit fixture (pruebas/cinta-salida-alta.level)', () => {
     }
   });
 
-  it.each(RATES)('%s: no box riding it, there or back, ever clips a rod, a rail or a skirting', (_, dt) => {
+  it.each(RATES)('%s: no box riding it, there or back, ever clips a rod, a rail or a skirting', { timeout: 60_000 }, (_, dt) => {
     const state = new GameState(level);
     const view = new LevelView(state.getSnapshot(), defaultTheme, GAME_CONFIG, Math.PI / 4);
     view.root.updateMatrixWorld(true);

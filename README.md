@@ -6,8 +6,8 @@ Juego web cozy: una carretilla elevadora low poly ordena cajas pastel en sus zon
 Sin derrota, sin presión. Solo un cronómetro, un contador de movimientos y otro de objetivos, todos opcionales, y tus
 mejores marcas.
 
-**Niveles:** hoy el juego trae los niveles 1–3. Los niveles 4–24 se retiraron (2026-09-30) para rehacerlos; los
-sistemas que usaban (apilar con recetas, símbolos, estanterías almacenables) siguen en el juego y en sus tests. Un
+**Niveles:** hoy el juego trae los niveles 1–7: los tres primeros, solo suelo, y el bloque de las estanterías (4–7). Los
+antiguos niveles 4–24 se retiraron (2026-09-30) y se rehacen por bloques, uno por mecánica (docs/LEVELS.md). Un
 progreso guardado con los 24 niveles carga sin problema: lo desbloqueado y "Continuar" se quedan dentro de los niveles
 que hay y los tiempos de los niveles retirados se ignoran (siguen guardados).
 
@@ -47,6 +47,10 @@ Para un envoltorio de escritorio, servir `dist/` por http o protocolo propio, no
 | Enter | Continuar |
 | U (inicio) | Activar / desactivar el **Modo prueba**: todos los niveles abiertos (también el interruptor del pie de la pantalla de inicio) |
 | RePág / AvPág · las dos teclas a la derecha de la P ([ / ] en teclado inglés; también con AltGr) | Solo en Modo prueba: nivel anterior / siguiente (al instante; si ya has movido una caja, mantén pulsada la tecla un momento, como R). En teclado español la segunda es la tecla +, que hace zoom: ahí el nivel siguiente es AltGr + esa tecla o AvPág |
+
+**Avisos de Toro**: la primera vez que un nivel necesita un control nuevo (girar la cámara y subir la horquilla,
+los dos en el 4) sale una tarjeta con su cara, un sonido corto y las teclas. No para el juego: se va sola a los 4 segundos, al
+hacerlo o con su ×, y una vez hecho no vuelve a salir (en Modo prueba sale siempre).
 
 **Zoom** (mientras juegas): **+** acerca y **−** aleja la cámara (las teclas que escriben + y − en cualquier
 distribución, y las del teclado numérico), igual que pellizcar en el trackpad o en la pantalla táctil. Sube y baja con
@@ -156,9 +160,9 @@ mientras llevas una caja respiran las zonas libres que la aceptan y, si no queda
 ocupadas que la aceptarían. Sin teclas nuevas. Encajar por color suena a campana, por símbolo a madera y la exacta a
 las dos. Reglas completas: [docs/SORTING.md](docs/SORTING.md).
 
-## Estanterías almacenables (Benchmark, Modo prueba)
+## Estanterías almacenables (niveles 4–7 y Benchmark)
 
-El nuevo sistema de apilado, de momento solo en el nivel **Benchmark** (los niveles 1–3 no lo usan). Una estantería
+El sistema de apilado del juego (los niveles 1–3 no lo usan). Una estantería
 almacenable es un mueble de metal pizarra con vigas crema (las de madera con cajas kraft siguen siendo solo obstáculos):
 columnas de 1 a 3 **huecos** de alto que se cargan y descargan **solo por el frente**, donde hay una línea pintada en el
 suelo. El panel del fondo de cada hueco muestra su **pista**, visible desde las dos caras (y, en las columnas de los
@@ -202,7 +206,7 @@ por defecto), mientras llevas una caja late el siguiente nivel de cada columna c
 A cada lado de la puerta, una **barandilla naranja** baja, de una casilla, con una planta detrás: al camión se llega de
 frente, desde la fila de detrás de la puerta, y hay que entrar bastante recto (muy torcida, la caja puede quedarse
 atascada en la puerta: marcha atrás y otra vez, alineada).
-Hoy solo el Benchmark lleva un camión (los niveles 1–3 no cambian). Reglas comunes:
+Hoy solo el Benchmark lleva un camión. Reglas comunes:
 [docs/STORAGE.md](docs/STORAGE.md); lo propio del muelle: [docs/DOCKS.md](docs/DOCKS.md).
 
 ## Cinta transportadora (Benchmark, Modo prueba)
@@ -255,7 +259,7 @@ pulsa igual), y si hay algo que devolver (una caja que ya está en su sitio nunc
 con botón la pista de controles dice «Espacio recoger / dejar / pulsar». Sin teclas nuevas. Hoy solo el Benchmark lleva
 cintas: la del suelo (de (8,5) a (8,3), con una salida lateral «coral» en (9,4) y el botón en (7,5), justo al lado de la
 entrada) y la que sube (de (13,4) a (6,4), que cruza por encima de la primera, para el menta ●, que empieza debajo de ella, con
-una salida lateral en alto «●» en (9,3) para el coral ●; su botón, en (13,5)); los niveles 1–3 no cambian. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
+una salida lateral en alto «●» en (9,3) para el coral ●; su botón, en (13,5)); ningún nivel del juego lleva cintas todavía. Detalle, decisiones e hitos: [docs/CONVEYOR.md](docs/CONVEYOR.md).
 
 ## Sonidos de la carretilla
 

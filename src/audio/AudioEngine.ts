@@ -5,7 +5,7 @@ import { GAME_CONFIG, type GameConfig } from '../config';
 import type { AudioScene, Rng } from './types';
 import { createAudioGraph, type AudioGraph } from './graph';
 import { Composer, type ComposerDebug } from './music/Composer';
-import { bassNote, buildChord, chimeNote, completionArpeggio, padVoicing, stackArpeggio } from './music/harmony';
+import { bassNote, buildChord, chimeNote, completionArpeggio, midiToFreq, padVoicing, stackArpeggio } from './music/harmony';
 import { TONIC_CHORD } from './music/progressions';
 import { MusicPlayer } from './MusicPlayer';
 import { SfxPlayer, STACK_NOTE_GAP } from './sfx';
@@ -293,6 +293,11 @@ export class AudioEngine {
    */
   forkClick(level: number, direction: 1 | -1): void {
     this.guard('forkClick', (rt, now) => rt.sfx.forkClick(now, level, direction));
+  }
+
+  /** Toro's tip pops up (Game: UIState.tip): two soft rising "boops" in the music's key, on its root and fifth. */
+  tip(): void {
+    this.guard('tip', (rt, now) => rt.sfx.tip(now, midiToFreq(60 + this.composer.keyPc)));
   }
 
   /** Dev / diagnostics snapshot (chord, scene, live voices). */

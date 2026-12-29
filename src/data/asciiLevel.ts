@@ -14,12 +14,14 @@ import {
   BOX_KINDS,
   CONVEYOR_PIECES,
   FACINGS,
+  LEVEL_TIPS,
   type BoxKind,
   type ColorId,
   type ConveyorPiece,
   type Facing,
   type LevelData,
   type LevelStorage,
+  type LevelTip,
   type LevelZone,
   type StorageAccess,
   type StorageSkin,
@@ -171,7 +173,7 @@ const FACING_WORDS: Readonly<Record<string, Facing>> = {
 export const FACING_NAMES: Readonly<Record<Facing, string>> = { north: 'norte', east: 'este', south: 'sur', west: 'oeste' };
 const TIER_WORDS: ReadonlySet<string> = new Set(['altura', 'alturas', 'balda', 'baldas', 'nivel', 'niveles', 'piso', 'pisos']);
 
-type HeaderKey = 'id' | 'limit' | 'tema' | 'ventanas' | 'rumbo' | 'dificultad' | 'nota';
+type HeaderKey = 'id' | 'limit' | 'tema' | 'ventanas' | 'rumbo' | 'ayuda' | 'dificultad' | 'nota';
 const HEADER_KEYS: Readonly<Record<string, HeaderKey>> = {
   id: 'id',
   limit: 'limit',
@@ -182,11 +184,16 @@ const HEADER_KEYS: Readonly<Record<string, HeaderKey>> = {
   ventana: 'ventanas',
   rumbo: 'rumbo',
   orientacion: 'rumbo',
+  ayuda: 'ayuda',
+  ayudas: 'ayuda',
   dificultad: 'dificultad',
   nota: 'nota',
   notas: 'nota',
 };
-const HEADER_LIST = 'id, limit, tema, ventanas, rumbo, dificultad o nota';
+const HEADER_LIST = 'id, limit, tema, ventanas, rumbo, ayuda, dificultad o nota';
+/** `ayuda:` words (the tips Toro gives in the level: LevelData.tips). */
+const TIP_WORDS: Readonly<Record<string, LevelTip>> = { horquilla: 'forks', forks: 'forks', camara: 'camera', camera: 'camera' };
+const TIP_NAMES: Readonly<Record<LevelTip, string>> = { forks: 'horquilla', camera: 'cámara' };
 const ELEMENTS = ['caja', 'pila', 'zona', 'estantería', 'camión', 'cinta', 'planta'];
 /** A conveyor belt's legend entries (docs/CONVEYOR.md): its input, its cells and its end exit. */
 const BELT_EXAMPLE = '«A = cinta entrada», «~ = cinta» y «B = cinta final: azul ●»';
@@ -539,6 +546,7 @@ class LevelParser {
       heading = Number(headingHeader.value);
     }
     const windows = this.readWindows(once.get('ventanas'), width, depth);
+    const tips = this.readTips(once.get('ayuda'));
     const targetsHeader = once.get('dificultad');
     let targets: DifficultyTarget[] = [];
     if (targetsHeader) {
@@ -853,6 +861,7 @@ class LevelParser {
       ...(storage.length > 0 ? { storage } : {}),
       ...(conveyors.length > 0 ? { conveyors } : {}),
       decor: { plants, windows },
+      ...(tips.length > 0 ? { tips } : {}),
       ...(themeHeader ? { theme: themeHeader.value } : {}),
     };
     const context: ValidationContext = {
@@ -860,6 +869,7 @@ class LevelParser {
       map: at(rows[0].line, rows[0].column),
       limit: limitHeader?.valuePos ?? titlePos,
       windows: once.get('ventanas')?.valuePos ?? titlePos,
+      tips: once.get('ayuda')?.valuePos ?? titlePos,
       size: `${width}×${depth}`,
       boxes: boxOrigins,
       zones: zoneOrigins,
@@ -963,6 +973,21 @@ class LevelParser {
       windows.push({ wall, at: from, width: to - from + 1 });
     }
     return windows;
+  }
+
+  /** `ayuda: horquilla, cámara` → the level's tips, in canonical order. */
+  private readTips(header: Header | undefined): LevelTip[] {
+    if (!header) return [];
+    const tips = new Set<LevelTip>();
+    let offset = 0;
+    for (const item of header.value.split(',')) {
+      const pos = at(header.valuePos.line, header.valuePos.column + offset + (item.length - item.trimStart().length));
+      offset += item.length + 1;
+      const tip = lookup(TIP_WORDS, norm(item.trim())) ?? this.fail(pos, `ayuda desconocida «${item.trim()}»: usa ${LEVEL_TIPS.map((t) => TIP_NAMES[t]).join(' o ')}`);
+      if (tips.has(tip)) this.fail(pos, `ayuda «${TIP_NAMES[tip]}» repetida`);
+      tips.add(tip);
+    }
+    return LEVEL_TIPS.filter((tip) => tips.has(tip));
   }
 
   /** One legend line: one or more entries «c = descripción» separated by two or more spaces. */
@@ -1941,6 +1966,8 @@ interface ValidationContext {
   limit: Pos;
   /** The `ventanas:` value (the title when there is none). */
   windows: Pos;
+  /** The `ayuda:` value (the title when there is none). */
+  tips: Pos;
   size: string;
   boxes: Origin[];
   zones: Origin[];
@@ -1982,6 +2009,8 @@ function explainValidation(message: string, ctx: ValidationContext): { pos: Pos;
   const boxOf = (id: string) => ctx.boxes[ctx.boxIds.indexOf(id)];
   const zoneAt = (i: number) => ctx.zones[i];
   let m: RegExpExecArray | null;
+  if (/^tips has "forks" but the level has no storage/.test(message))
+    return { pos: ctx.tips, reason: 'la ayuda «horquilla» es para niveles con estanterías, camiones o cintas: aquí F / V no hacen nada' };
   if ((m = /^size must be between (\d+) and (\d+)/.exec(message)))
     return { pos: ctx.map, reason: `el mapa mide ${ctx.size}: cada lado tiene entre ${m[1]} y ${m[2]} casillas` };
   if ((m = /^stackLimit must be between 1 and (\d+)/.exec(message)))
@@ -2356,6 +2385,7 @@ export function renderLevel(level: LevelData, extras: RenderExtras = {}): string
         .map((w) => `${WALL_NAMES[w.wall]} ${w.width === 1 ? w.at : `${w.at}-${w.at + w.width - 1}`}`)
         .join(', ')}`,
     );
+  if (level.tips && level.tips.length > 0) lines.push(`ayuda: ${level.tips.map((tip) => TIP_NAMES[tip]).join(', ')}`);
   if (extras.targets && extras.targets.length > 0) lines.push(`dificultad: ${formatTargets(extras.targets)}`);
   for (const note of extras.notes ?? []) lines.push(`nota: ${note}`);
   lines.push('', ...renderMapLines(grid));

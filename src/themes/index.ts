@@ -36,6 +36,13 @@ export function themeCssVars(theme: Theme): Record<`--${string}`, string> {
     '--ui-accent': theme.ui.accent,
     '--ui-accent-text': theme.ui.accentText,
     '--ui-shadow': theme.ui.shadow,
+    // Toro's face in the tips (ui/icons ToroFace): the forklift's own colours.
+    '--toro-body': theme.forklift.body,
+    '--toro-accent': theme.forklift.accent,
+    '--toro-dark': theme.forklift.wheel,
+    '--toro-seat': theme.forklift.seat,
+    '--toro-light': theme.forklift.light,
+    '--toro-beacon': theme.forklift.beaconLight,
   };
   // Optional token; without it ui.css derives a deep accent. (The overlay itself defines --ui-accent-strong.)
   if (theme.ui.accentDeep) vars['--ui-accent-deep'] = theme.ui.accentDeep;

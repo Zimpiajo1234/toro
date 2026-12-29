@@ -184,6 +184,19 @@ export class ProgressStore {
     this.save();
   }
 
+  /** The player already followed or closed this tip (LevelTip id): it is not given again. */
+  hasLearnedTip(tip: string): boolean {
+    this.sync();
+    return this.data.learnedTips.has(tip);
+  }
+
+  learnTip(tip: string): void {
+    this.sync();
+    if (this.data.learnedTips.has(tip)) return;
+    this.data.learnedTips.add(tip);
+    this.save();
+  }
+
   /**
    * True once the player has played beyond a fresh start (title shows "Continuar"). Times of levels no longer in the
    * game do not count.

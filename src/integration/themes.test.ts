@@ -147,6 +147,10 @@ describe('themes', () => {
     expect(vars['--bg-bottom']).toBe(defaultTheme.background.bottom);
     const kebab = (k: string) => k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
     for (const [key, value] of Object.entries(defaultTheme.ui)) expect(vars[`--ui-${kebab(key)}`]).toBe(value);
-    expect(Object.keys(vars)).toHaveLength(2 + Object.keys(defaultTheme.ui).length);
+    // Toro's face in the tips (ui/icons ToroFace) wears the forklift's own colours.
+    const { body, accent, wheel, seat, light, beaconLight } = defaultTheme.forklift;
+    const face = { body, accent, dark: wheel, seat, light, beacon: beaconLight };
+    for (const [key, value] of Object.entries(face)) expect(vars[`--toro-${key}`]).toBe(value);
+    expect(Object.keys(vars)).toHaveLength(2 + Object.keys(defaultTheme.ui).length + Object.keys(face).length);
   });
 });

@@ -14,6 +14,7 @@ const noopActions: GameActions = {
   toggleMute() {},
   toggleReverseBeep() {},
   toggleHints() {},
+  dismissTip() {},
   toggleTimer() {},
   toggleMoves() {},
   toggleObjectives() {},
@@ -52,6 +53,17 @@ const levels: UIState['levels'] = [
 ];
 
 describe('Overlay', () => {
+  it("Toro's tip says what to press, only while playing, with its × and no focus of its own", () => {
+    const camera = render({ screen: 'playing', tip: 'camera' });
+    expect(camera).toMatch(/class="ui-panel tip ui-enter" role="status"/);
+    expect(camera).toMatch(/<kbd class="keycap">Q<\/kbd> y <kbd class="keycap">E<\/kbd> para ver el otro lado/);
+    expect(camera).toContain('aria-label="Cerrar aviso"');
+    expect(camera).toContain('toro-face__eye');
+    expect(render({ screen: 'playing', tip: 'forks' })).toMatch(/Cuando estés en la marca, dale a <kbd class="keycap">F<\/kbd> para subir y a <kbd class="keycap">V<\/kbd> para bajar/);
+    expect(render({ screen: 'playing', tip: null })).not.toContain('tip__');
+    for (const screen of ['title', 'complete'] as const) expect(render({ screen, tip: 'camera' })).not.toContain('tip__');
+  });
+
   it('renders nothing but the root and an empty live region while loading', () => {
     expect(render({ screen: 'loading' })).toBe(
       '<div class="ui-overlay" data-screen="loading">' +

@@ -1,7 +1,7 @@
 import { Color, Euler, Mesh, Scene, Vector3, type BufferGeometry, type MeshBasicMaterial, type MeshStandardMaterial, type Object3D } from 'three';
 import { describe, expect, it } from 'vitest';
 import { GAME_CONFIG } from '../config';
-import { accepts, criteriaOf, symbolOf } from '../core/sorting';
+import { accepts, criteriaOf, symbolOf, usesSymbols } from '../core/sorting';
 import { cellToWorld, type BoxState, type GameSnapshot, type LevelData, type ZoneState } from '../core/types';
 import { parseLevel } from '../data/asciiLevel';
 import { LEVELS } from '../data/levels';
@@ -572,7 +572,7 @@ describe('LevelView: sorting by color + symbol (docs/SORTING.md)', () => {
   });
 
   it('classic levels keep the tone-on-tone glyph of their color on every pad, and the small lid glyph', () => {
-    for (const level of [LEVEL, BIG_CLASSIC_LEVEL, ...LEVELS]) {
+    for (const level of [LEVEL, BIG_CLASSIC_LEVEL, ...LEVELS.filter((l) => !usesSymbols(l))]) {
       const snap = new GameState(level).getSnapshot();
       const view = new LevelView(snap, defaultTheme, GAME_CONFIG, Math.PI / 4);
       for (const z of snap.zones) {

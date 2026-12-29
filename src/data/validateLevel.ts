@@ -3,6 +3,7 @@ import {
   COLOR_IDS,
   CONVEYOR_PIECES,
   FACINGS,
+  LEVEL_TIPS,
   SYMBOL_IDS,
   cellKey,
   type BoxKind,
@@ -737,6 +738,14 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
   }
   if (solved) fail('level starts already solved');
 
+  const given = r.tips === undefined ? [] : arr(r.tips, 'tips');
+  given.forEach((tip, i) => {
+    if (!LEVEL_TIPS.some((known) => known === tip)) fail(`tips[${i}] must be one of ${LEVEL_TIPS.join(', ')}`);
+    if (given.indexOf(tip) !== i) fail(`tips[${i}] repeats "${String(tip)}"`);
+  });
+  if (given.includes('forks') && !targetRules) fail('tips has "forks" but the level has no storage: F / V do nothing there');
+  const tips = LEVEL_TIPS.filter((tip) => given.includes(tip));
+
   return {
     id,
     order,
@@ -750,6 +759,7 @@ export function validateLevel(raw: unknown, source = 'level'): LevelData {
     ...(conveyors.length > 0 ? { conveyors } : {}),
     decor: { plants, windows },
     stackLimit,
+    ...(tips.length > 0 ? { tips } : {}),
     theme: typeof r.theme === 'string' && r.theme ? r.theme : 'default',
   };
 }

@@ -276,14 +276,15 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   placed on the map cell or legend entry to fix). Ids and orders must be unique across both formats. `renderLevel`
   writes any LevelData back as canonical text; `parseLevel(renderLevel(l))` deep-equals `l` (tested for every shipped
   level). The 24 JSON levels were migrated with a deep-equality proof and deleted: `.level` is the single source.
-  Levels 4–24 were then removed (2026-09-30) to be redone: the game ships levels 1–3 (`SHIPPED` in `levels.test.ts`).
+  Levels 4–24 were then removed (2026-09-30) and are being redone, one block per mechanic: the game ships levels 1–7
+  (`SHIPPED` in `levels.test.ts`).
   Saves written by the 24-level game still load: `ProgressStore` reads indices past the last level as the last one
   and ignores times of ids no longer in the game (the stored document is not rewritten).
 - Special levels: `src/data/levels/especiales/*.level`, same format and validation, outside the game's order. The
   `LEVELS` glob is not recursive, so they never reach `LEVELS`, saved times, unlocks or "Continuar"; the registry loads
   them apart (`SPECIAL_LEVEL_SOURCES`, `SPECIAL_LEVELS`, `getSpecialLevel(id)`) and refuses an id or order that clashes
   with a game level (`loadSpecialSources`). Today only the «Benchmark» (`BENCHMARK_ID = 'benchmark'`, order 100), played
-  from test mode (`Game.startBenchmark`). `npm run levels` reports them after the game's levels ("Toro · 3 niveles + 1
+  from test mode (`Game.startBenchmark`). `npm run levels` reports them after the game's levels ("Toro · 7 niveles + 1
   especial"), `levels:fmt` and the round-trip test cover them too.
 - Level ids key saved progress (and seed the decor RNG): never change a shipped id. Box / zone ids are generated
   `b1…` / `z1…` in legend order unless written `(id)`; nothing outside the level depends on them.
@@ -315,8 +316,8 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   reorganize).
 - Level 1 is one straight run along the forklift's start heading, so holding W alone (`"vehicle"` mapping) reaches
   the box and then the zone (`src/integration/level1Controls.test.ts` simulates it with the real GameState). 3-tier shelves only against the back walls (z = 0 or x = 0).
-- Today the game ships levels 1–3 (classic, stackLimit 1); levels 4–24 were removed on 2026-09-30 to be redone.
-  They were three chapters: 1–12 classic, 13–18 stacking (13–14 stackLimit 2), 19–24 sorting by colour + symbol
+- Today the game ships levels 1–3 (classic, stackLimit 1) and 4–7 (storage racks, docs/LEVELS.md «Bloques»); the first
+  levels 4–24 were removed on 2026-09-30 to be redone. They were three chapters: 1–12 classic, 13–18 stacking (13–14 stackLimit 2), 19–24 sorting by colour + symbol
   (stackLimit 1). The level tests keep the chapter-aware checks (box count and area grow within each chapter, which
   starts small again). Start headings face a box straight ahead; the stacking and sorting chapters drove away from the
   camera (every sorting zone further from it than the start). The shared grid model (`src/data/levels/solver.ts`, used by `levels.test.ts` and the autopilot in
@@ -498,6 +499,11 @@ Input (keyboard/gamepad) ──► Game ──InputFrame──► GameState.upda
   (also on `beltReturned`), `beltHum` (the whole run, either way), `beltLand`, `buttonClick` / `buttonRefused` (on
   `beltButton`). The control hint reads «Espacio recoger / dejar / pulsar» only in a level with a button
   (`UIState.beltButton`).
+- Toro's tips (`LevelData.tips`, `ayuda:` in a `.level`; `game/tips.ts` `TipGuide` → `UIState.tip` → `ui/ToroTip.tsx`):
+  a small card (Toro's face, keycaps, ×) in the top-left corner with `AudioEngine.tip` (two rising boops, never the bell),
+  one at a time, at most once per attempt: `camera` ~1.2 s into the level, `forks` as the first box is picked up. It leaves after 4 s, when the player does it (a camera step; a fork step that took effect) or closes it;
+  done (even after it left, in the same attempt) or closed, it is learned (`ProgressStore.learnTip`, `learnedTips`, additive); doing it before the tip shows skips it for that
+  attempt only. Test mode always gives them and saves nothing. It takes no focus and reserves no camera band.
 - Target hints (`Settings.targetHints`, persisted, additive, default off; P on the title and while playing,
   `Game.toggleHints` → `GameRenderer.setTargetHints` → `LevelView.setTargetHints`, set at mount and on every toggle,
   handed to each level built afterwards): the one switch for the light that answers a carried box. On, the zones that
