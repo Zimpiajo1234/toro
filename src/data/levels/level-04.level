@@ -4,16 +4,17 @@ limit: 1
 ventanas: norte 5-6, oeste 2-3
 dificultad: extra=0, repartos=1, estrechas=0, huecos=2
 nota: Primera estantería almacenable: el azul va abajo y el menta arriba (F sube la horquilla). La zona del suelo sigue como en los niveles 1 a 3.
+nota: La estantería va suelta, casi en el centro, y mira al oeste: sus pistas dan a la cámara inicial y se carga desde el lado donde empieza la carretilla.
 
   012345678
-0 p..R....p
+0 p.......p
 1 .........
 2 .......1.
-3 .........
-4 .a...b...
-5 .......c.
+3 ....R....
+4 .a.......
+5 .....b.c.
 6 ...^.....
 
 1 = zona amarillo
 a = caja azul        b = caja menta       c = caja amarillo
-R = estantería frente sur: azul / menta
+R = estantería frente oeste: azul / menta
