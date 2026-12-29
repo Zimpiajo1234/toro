@@ -43,13 +43,14 @@ conserva las anteriores. Cada bloque lo prueba el usuario antes de empezar el si
 | N5 | 20–22 | Todo mezclado | por diseñar |
 
 Reglas de todos: reparto único, mínimo exacto, 0 callejones, ninguna casilla estrecha, y tres casillas libres entre las
-cintas y las paredes. El primer nivel de cada bloque es fácil y enseña su mecánica sin texto.
+cintas y las paredes. Las estanterías, sueltas y más o menos centradas, no pegadas a la pared (usuario, 2026-12-29: «cuesta
+ver los colores»), con las pistas de cara a la cámara inicial (frente oeste o norte). El primer nivel de cada bloque es fácil y enseña su mecánica sin texto.
 
 | N1 | Qué enseña | Tamaño | Cajas | Movimientos | Extra |
 |---|---|---|---|---|---|
 | 4 · Primera balda | subir la horquilla (F / V); solo colores | 9×7 | 3 | 3 | 0 |
-| 5 · Pistas a medias | deducir con pistas parciales; símbolos | 10×8 | 5 | 5 | 0 |
-| 6 · Hueco ocupado | tres alturas; aparcar para cambiar dos cajas | 11×8 | 6 | 7 | 1 |
+| 5 · Pistas a medias | deducir con pistas parciales; símbolos | 10×9 | 5 | 5 | 0 |
+| 6 · Hueco ocupado | tres alturas; aparcar para cambiar dos cajas | 11×9 | 6 | 7 | 1 |
 | 7 · Por la otra cara | girar la cámara y rodear una estantería de espaldas | 13×10 | 8 | 10 | 2 |
 
 ## Un ejemplo: «La muestra» (el antiguo nivel 23)
