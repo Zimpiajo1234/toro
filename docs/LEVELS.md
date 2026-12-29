@@ -44,7 +44,8 @@ conserva las anteriores. Cada bloque lo prueba el usuario antes de empezar el si
 
 Reglas de todos: reparto único, mínimo exacto, 0 callejones, ninguna casilla estrecha, y tres casillas libres entre las
 cintas y las paredes. Las estanterías, sueltas y más o menos centradas, no pegadas a la pared (usuario, 2026-12-29: «cuesta
-ver los colores»), con las pistas de cara a la cámara inicial (frente oeste o norte). El primer nivel de cada bloque es fácil y enseña su mecánica sin texto.
+ver los colores»), con las pistas de cara a la cámara inicial (frente oeste o norte). El primer nivel de cada bloque es fácil y enseña su
+mecánica jugando; donde hace falta un control nuevo, Toro lo dice en un aviso corto (`ayuda:`, abajo).
 
 | N1 | Qué enseña | Tamaño | Cajas | Movimientos | Extra |
 |---|---|---|---|---|---|
@@ -95,6 +96,7 @@ Claves de la cabecera (sin distinguir mayúsculas ni tildes):
 | `limit` (`límite`) | `limit: 2` | Altura máxima de pila (1–3). Sin ella: 3 si el nivel apila (zona con pila o pila inicial), si no 1. |
 | `ventanas` | `ventanas: norte 2-4, oeste 3` | Casillas del muro (norte: columnas `x`; oeste: filas `z`). En el orden escrito. |
 | `rumbo` | `rumbo: 135` | Solo para un rumbo no cardinal, en grados. La flecha del mapa debe ser la dirección más cercana. |
+| `ayuda` | `ayuda: horquilla, cámara` | Avisos de Toro en este nivel: `horquilla` (F / V, al ponerse por primera vez delante de un almacenaje; el nivel tiene que tener uno) y `cámara` (Q / E, al empezar). Solo donde el control hace falta por primera vez. |
 | `tema` | `tema: default` | Tema visual registrado en `src/themes` (por defecto `default`). |
 | `dificultad` | `dificultad: extra>=2, bloqueos>=1` | Objetivos medibles que los tests comprueban (ver abajo). |
 | `nota` | `nota: la trampa clásica` | Texto libre; se puede repetir. El formateador la conserva (no hay comentarios `//`). |

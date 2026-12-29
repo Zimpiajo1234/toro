@@ -2,6 +2,7 @@
 id: por-la-otra-cara
 limit: 2
 ventanas: norte 7-9, oeste 4-5
+ayuda: cámara
 dificultad: extra>=2, trampas>=2, repartos=1, estrechas=0
 nota: Dos estanterías sueltas alrededor del centro: R mira al oeste, como en los niveles 4 a 6; S da la espalda a la cámara inicial y se carga desde el norte, así que hay que rodearla.
 nota: Desde la cámara inicial se leen las pistas, pero las dos cajas azules de abajo quedan tapadas: un giro (Q / E) enseña la de R y el otro la de S.

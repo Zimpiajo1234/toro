@@ -147,6 +147,7 @@ const fakes = vi.hoisted(() => {
     setMotor() {}
     handleEvent() {}
     forkClick() {}
+    tip() {}
     dispose() {}
   }
 
@@ -1321,6 +1322,125 @@ describe('Game: control hint', () => {
     expect(store.get().elapsedMs).toBeGreaterThan(paused + 800);
     expect(click).toHaveBeenLastCalledWith(0, -1);
     click.mockRestore();
+  });
+});
+
+describe('Game: Toro tips', () => {
+  const KEY = 'toro.progress.v1';
+  const FORKS = LEVELS.findIndex((l) => l.tips?.includes('forks'));
+  const CAMERA = LEVELS.findIndex((l) => l.tips?.includes('camera'));
+  const atRack = () => ({ unitId: 'r1', skin: 'rack' as const, column: 0, levels: 2, level: 0, slotId: 'r1:0:0', ready: false });
+  const learned = (): string[] => JSON.parse(localStorage.getItem(KEY) ?? '{}').learnedTips ?? [];
+  const boops = () => vi.spyOn(fakes.FakeAudio.prototype, 'tip');
+
+  beforeEach(() => {
+    const data = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => void data.set(k, v),
+    });
+  });
+
+  it('the rack block gives them where they are needed: forks in its first level, camera in the level with a rack turned away', () => {
+    expect(LEVELS.filter((l) => l.tips).map((l) => [l.id, l.tips])).toEqual([
+      ['primera-balda', ['forks']],
+      ['por-la-otra-cara', ['camera']],
+    ]);
+  });
+
+  it('camera: pops up with its sound soon after the level starts; Q or E closes it for good', () => {
+    const sound = boops();
+    const { game, store } = setup();
+    advance(3); // the level may be behind the title: nothing there
+    game.start(CAMERA);
+    advance(0.5);
+    expect(store.get().tip).toBeNull();
+    advance(1.5);
+    expect(store.get().tip).toBe('camera');
+    expect(sound).toHaveBeenCalledTimes(1);
+    advance(5); // it waits for the player
+    expect(store.get().tip).toBe('camera');
+    expect(learned()).toEqual([]);
+    tap('KeyQ', 'q');
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual(['camera']);
+    game.restart();
+    advance(3);
+    expect(store.get().tip).toBeNull();
+    expect(sound).toHaveBeenCalledTimes(1);
+    sound.mockRestore();
+  });
+
+  it('turning the camera first means it is not needed there, but it is not learned: the next attempt gives it', () => {
+    const { game, store } = setup();
+    game.start(CAMERA);
+    advance(0.2);
+    tap('KeyE', 'e');
+    advance(3);
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual([]);
+    game.restart();
+    advance(2);
+    expect(store.get().tip).toBe('camera');
+  });
+
+  it('forks: the first time at a rack; only a step that takes effect closes it', () => {
+    const { game, store } = setup();
+    game.start(FORKS);
+    advance(3);
+    expect(store.get().tip).toBeNull();
+    sim.storage = atRack();
+    advance(0.1);
+    expect(store.get().tip).toBe('forks');
+    tap('KeyV', 'v'); // already at the bottom
+    expect(store.get().tip).toBe('forks');
+    tap('KeyF', 'f');
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual(['forks']);
+    sim.storage = null;
+  });
+
+  it('its × closes it and counts as learned; with no tip on screen it does nothing', () => {
+    const { game, store } = setup();
+    game.dismissTip();
+    expect(learned()).toEqual([]);
+    game.start(CAMERA);
+    advance(2);
+    game.dismissTip();
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual(['camera']);
+  });
+
+  it('Esc and back keeps it; another level or finishing this one takes it away', () => {
+    const { game, store } = setup();
+    game.start(CAMERA);
+    advance(2);
+    tap('Escape', 'Escape');
+    game.start();
+    advance(0.1);
+    expect(store.get()).toMatchObject({ screen: 'playing', tip: 'camera' });
+    emit({ type: 'levelComplete' });
+    expect(store.get().tip).toBeNull();
+    expect(learned()).toEqual([]);
+    advance(3);
+    game.start(CAMERA);
+    advance(2);
+    expect(store.get().tip).toBe('camera');
+    game.start(0);
+    expect(store.get().tip).toBeNull();
+  });
+
+  it('test mode always gives them, and never saves them', () => {
+    const { game, store } = setup();
+    game.toggleTestMode();
+    for (let attempt = 0; attempt < 2; attempt++) {
+      game.start(CAMERA);
+      advance(2);
+      expect(store.get().tip).toBe('camera');
+      tap('KeyQ', 'q');
+      expect(store.get().tip).toBeNull();
+    }
+    expect(learned()).toEqual([]);
   });
 });
 

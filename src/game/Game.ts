@@ -31,6 +31,7 @@ import {
 import { MessagePicker } from './messages';
 import { forkMotion01, speed01 } from './motor';
 import { ElapsedThrottle } from './throttle';
+import { TipGuide } from './tips';
 
 /** Longest simulated step: slow frames (or a tab coming back) never make anything jump. */
 const MAX_DT = 1 / 20;
@@ -95,6 +96,19 @@ export class Game implements GameActions {
   /** Those levels: each fork step that takes effect at a storage column gets a soft click. */
   private readonly forkSteps = new ForkStepWatcher();
 
+  /** Toro's tips in the level on screen (LevelData.tips). */
+  private readonly tips = new TipGuide({
+    // "Modo prueba" always gives them, to try them, and never saves them (like times): the real progress stays as it was.
+    wanted: (tip) => this.store.get().testMode || this.rt?.progress.hasLearnedTip(tip) === false,
+    learned: (tip) => {
+      if (!this.store.get().testMode) this.rt?.progress.learnTip(tip);
+    },
+    changed: (tip) => {
+      this.store.set({ tip });
+      if (tip !== null) this.rt?.audio.tip();
+    },
+  });
+
   private rt: Runtime | null = null;
   private rafId = 0;
   private lastFrameMs = -1;
@@ -132,6 +146,7 @@ export class Game implements GameActions {
     this.toggleMute = this.toggleMute.bind(this);
     this.toggleReverseBeep = this.toggleReverseBeep.bind(this);
     this.toggleHints = this.toggleHints.bind(this);
+    this.dismissTip = this.dismissTip.bind(this);
     this.toggleTimer = this.toggleTimer.bind(this);
     this.toggleMoves = this.toggleMoves.bind(this);
     this.toggleObjectives = this.toggleObjectives.bind(this);
@@ -384,6 +399,14 @@ export class Game implements GameActions {
     this.store.set({ targetHints });
   }
 
+  /** The × of Toro's tip: like doing what it says, it is not given again. */
+  dismissTip(): void {
+    const rt = this.rt;
+    if (!rt || this.tips.current === null) return;
+    rt.audio.uiClick();
+    this.tips.dismiss();
+  }
+
   toggleTimer(): void {
     const rt = this.rt;
     if (!rt) return;
@@ -548,11 +571,20 @@ export class Game implements GameActions {
       if (left !== this.store.get().objectivesLeft) this.store.set({ objectivesLeft: left });
     }
 
+    let forkStep: -1 | 0 | 1 = 0;
     if (this.levelStorage) {
       // One soft click per fork step that took effect at a storage column (none at the top / bottom, none off a unit).
       const at = snapshot.hint.storage;
-      const forkStep = this.forkSteps.observe(at, frame.forkStep);
+      forkStep = this.forkSteps.observe(at, frame.forkStep);
       if (at && forkStep !== 0) rt.audio.forkClick(at.level, forkStep);
+    }
+    // (Not once the level is done: its last drop cleared them.)
+    if (playing && wasPlaying) {
+      this.tips.update(dt, {
+        rotated: input.rotateCamera !== 0,
+        forkStepped: forkStep !== 0,
+        atStorage: (snapshot.hint.storage?.levels ?? 0) > 1,
+      });
     }
 
     const forklift = snapshot.forklift;
@@ -682,6 +714,7 @@ export class Game implements GameActions {
     // Counted on the final drop, before this event: the finished attempt's box moves.
     const moves = snapshot.moves;
     this.timer.stop();
+    this.tips.clear();
     this.restartHold.cancel();
     this.jumpHold.cancel();
     this.publishElapsed(true);
@@ -768,6 +801,7 @@ export class Game implements GameActions {
     this.zoneMatch = zoneMatchKinds(level);
     this.levelStorage = hasStorage(level);
     this.forkSteps.reset();
+    this.tips.load(level.tips);
     this.state = new GameState(level);
     rt.renderer.loadLevel(this.state.getSnapshot(), getTheme(level.theme));
     this.timer.reset();

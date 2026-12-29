@@ -122,6 +122,12 @@ export const BUTTON_CLICK = {
  */
 export const BELT_DIVERT = { hz: 980, q: 1.8, knock: 265, level: 0.11 } as const;
 
+/** Toro's tip: [seconds after it starts, ratio to its first note, peak] of each "boop". */
+export const TIP_BOOPS: readonly (readonly [number, number, number])[] = [
+  [0, 1, 0.15],
+  [0.13, 1.5, 0.17],
+];
+
 /**
  * Soft, tactile sound effects. Every sound is built from two primitives (filtered noise hit, enveloped
  * tone) plus the bell, the wooden marimba and a pad for the level-complete swell. Nothing is harsh; the only "no" is
@@ -429,6 +435,19 @@ export class SfxPlayer {
     const r = this.rng;
     this.noiseHit(t, { type: 'bandpass', freq: vary(r, 1900, VARIANCE), q: 5, peak: vary(r, 0.2, VARIANCE), attack: 0.0015, tau: 0.01 });
     this.toneHit(t, { type: 'sine', freq: vary(r, 640, VARIANCE), peak: vary(r, 0.08, VARIANCE), attack: 0.002, tau: 0.02 });
+  }
+
+  /**
+   * Toro's tip pops up: two soft round "boops", the second a fifth higher, each sliding up into its note like a small
+   * voice asking for attention. Never the bell or the marimba: those only ever mean a box in its place.
+   * `freq` = the first note (the music's key).
+   */
+  tip(t: number, freq: number): void {
+    const r = this.rng;
+    for (const [after, ratio, peak] of TIP_BOOPS) {
+      const f = freq * ratio;
+      this.toneHit(t + after, { type: 'triangle', freq: f * 0.88, freqEnd: f, glideSec: 0.05, peak: vary(r, peak, VARIANCE), attack: 0.012, hold: 0.03, tau: 0.06, lowpass: 1500 });
+    }
   }
 
   /**

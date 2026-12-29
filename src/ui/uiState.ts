@@ -1,4 +1,5 @@
 import { createStore, type Store } from '../core/store';
+import type { LevelTip } from '../core/types';
 
 /** 'unsupported': no WebGL 2 (or the app shell caught a crash): one calm card, nothing else. */
 export type Screen = 'loading' | 'title' | 'playing' | 'complete' | 'unsupported';
@@ -101,6 +102,8 @@ export interface UIState {
    * action presses it too, so the control hint reads «recoger / dejar / pulsar» (only there).
    */
   beltButton: boolean;
+  /** The tip Toro is giving in the level on screen (game/tips.ts; shown while playing), or null. */
+  tip: LevelTip | null;
 }
 
 /** Screen bands covered by overlay pieces that stay over the scene while playing, in CSS px from each edge. */
@@ -126,6 +129,8 @@ export interface GameActions {
   toggleReverseBeep(): void;
   /** Turn the optional target hints on / off (persisted; off by default). */
   toggleHints(): void;
+  /** Close Toro's tip: it is not given again (test mode aside). */
+  dismissTip(): void;
   toggleTimer(): void;
   /** Show / hide the optional move counter (persisted, like the timer). */
   toggleMoves(): void;
@@ -171,6 +176,7 @@ export const initialUIState: UIState = {
   benchmark: false,
   storage: false,
   beltButton: false,
+  tip: null,
 };
 
 export function createUIStore(): Store<UIState> {

@@ -52,6 +52,8 @@ export interface ProgressModel {
   lastLevel: number;
   /** Id of the level "Continuar" leads to (null in saves written before ids were stored). */
   lastLevelId: string | null;
+  /** The tips the player no longer needs (LevelTip ids: they followed or closed them). */
+  learnedTips: Set<string>;
   settings: Settings;
 }
 
@@ -65,6 +67,8 @@ interface ProgressJson {
   lastLevel: number;
   /** Additive field (same version): older readers ignore it, older saves simply lack it. */
   lastLevelId: string | null;
+  /** Additive field (same version): saves written before the tips simply lack it. */
+  learnedTips: string[];
   settings: Settings;
 }
 
@@ -75,6 +79,7 @@ export function createEmptyProgress(): ProgressModel {
     highestUnlocked: 0,
     lastLevel: 0,
     lastLevelId: null,
+    learnedTips: new Set(),
     settings: { ...DEFAULT_SETTINGS },
   };
 }
@@ -144,6 +149,10 @@ export function parseProgress(json: string | null): ProgressModel {
   if (isValidIndex(raw.highestUnlocked)) progress.highestUnlocked = raw.highestUnlocked;
   if (isValidIndex(raw.lastLevel)) progress.lastLevel = raw.lastLevel;
   if (typeof raw.lastLevelId === 'string' && raw.lastLevelId !== '') progress.lastLevelId = raw.lastLevelId;
+  // Additive field (same version): saves written before the tips lack it (none learned).
+  if (Array.isArray(raw.learnedTips)) {
+    for (const tip of raw.learnedTips) if (typeof tip === 'string' && tip !== '') progress.learnedTips.add(tip);
+  }
   if (isRecord(raw.settings)) {
     const { muted, showTimer, showMoves, showObjectives, testMode, reverseBeep, targetHints } = raw.settings;
     if (typeof muted === 'boolean') progress.settings.muted = muted;
@@ -171,6 +180,7 @@ export function serializeProgress(progress: ProgressModel): string {
     highestUnlocked: progress.highestUnlocked,
     lastLevel: progress.lastLevel,
     lastLevelId: progress.lastLevelId,
+    learnedTips: [...progress.learnedTips],
     settings: { ...progress.settings },
   };
   return JSON.stringify(json);

@@ -2,6 +2,7 @@
 id: primera-balda
 limit: 1
 ventanas: norte 5-6, oeste 2-3
+ayuda: horquilla
 dificultad: extra=0, repartos=1, estrechas=0, huecos=2
 nota: Primera estantería almacenable: el azul va abajo y el menta arriba (F sube la horquilla). La zona del suelo sigue como en los niveles 1 a 3.
 nota: La estantería va suelta, casi en el centro, y mira al oeste: sus pistas dan a la cámara inicial y se carga desde el lado donde empieza la carretilla.

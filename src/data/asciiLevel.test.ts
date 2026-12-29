@@ -219,6 +219,16 @@ describe('parseLevel: the format', () => {
     expect(parseLevel(formatted)).toStrictEqual(parsed);
   });
 
+  it('`ayuda:` names the tips Toro gives, in canonical order; most levels have none', () => {
+    expect(parseLevel(text(BASE)).level).not.toHaveProperty('tips');
+    const parsed = parseLevel(text(insert(3, 'ayuda: Camara')));
+    expect(parsed.level.tips).toEqual(['camera']);
+    expect(renderLevel(parsed.level)).toContain('\nayuda: cámara\n');
+    const rack = text(['# 9 · Balda', 'id: balda', 'ayuda: cámara, horquilla', '', '  0123', '0 pR..', '1 ....', '2 .a..', '3 .^..', '', 'a = caja azul', 'R = estantería frente sur: azul']);
+    expect(parseLevel(rack).level.tips).toEqual(['forks', 'camera']);
+    expect(formatLevel(rack)).toContain('\nayuda: horquilla, cámara\n');
+  });
+
   it('a legend character may stand on several cells: its boxes / zones follow in reading order', () => {
     const lines = replace(7, '2 .a.a.', replace(6, '1 .1.1.'));
     const level = parseLevel(text(lines)).level;
@@ -344,6 +354,9 @@ describe('parseLevel: errors say file:line:column and what to do (Spanish)', () 
     expectError(insert(3, 'ventanas: norte 3-7'), 3, 11, /no cabe: el muro norte tiene las casillas 0-4/);
     expectError(insert(3, 'ventanas: norte 1, sur 2'), 3, 20, /muro norte u oeste/);
     expectError(insert(3, 'dificultad: extra>=2, sabor>=1'), 3, 23, /métrica desconocida «sabor»/);
+    expectError(insert(3, 'ayuda: cámara, zoom'), 3, 16, /ayuda desconocida «zoom»: usa horquilla o cámara/);
+    expectError(insert(3, 'ayuda: cámara, camara'), 3, 16, /ayuda «cámara» repetida/);
+    expectError(insert(3, 'ayuda: horquilla'), 3, 8, /es para niveles con estanterías, camiones o cintas/);
     expectError(insert(3, 'rumbo: 90'), 9, 5, /la flecha «\^» no encaja con «rumbo: 90»: dibuja «>»/);
   });
 

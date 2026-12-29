@@ -124,6 +124,7 @@ describe('AudioEngine without Web Audio', () => {
     engine.handleEvent({ type: 'levelComplete' });
     engine.uiClick();
     engine.forkClick(1, 1);
+    engine.tip();
     expect(engine.isReverseBeepOn()).toBe(true);
     engine.setReverseBeep(false);
     expect(engine.isReverseBeepOn()).toBe(false);
@@ -553,6 +554,23 @@ describe('SfxPlayer', () => {
     expect(sum(peaksOf(up.ctx))).toBeLessThan(sum(peaksOf(ui.ctx)) * 0.6);
     // Short: every envelope decays within a few tens of milliseconds.
     for (const g of up.ctx.ofKind(FakeGain)) for (const e of g.gain.events) if (e.kind === 'target') expect(e.tau!).toBeLessThan(0.02);
+  });
+
+  it("Toro's tip: two soft rising boops, a fifth apart, never the bell or the marimba", () => {
+    const { ctx, sfx } = setup();
+    const bell = vi.spyOn(BellInstrument.prototype, 'strike');
+    const wood = vi.spyOn(WoodInstrument.prototype, 'strike');
+    sfx.tip(1, 300);
+    expect(bell).not.toHaveBeenCalled();
+    expect(wood).not.toHaveBeenCalled();
+    const notes = ctx.ofKind(FakeOscillator).map((o) => ({ from: o.frequency.value, to: o.frequency.events.find((e) => e.kind === 'exp')!.value }));
+    expect(notes).toHaveLength(2);
+    expect(notes.map((n) => n.to)).toEqual([300, 450]);
+    for (const n of notes) expect(n.from).toBeLessThan(n.to);
+    // Softer than a box being picked up.
+    const pick = setup();
+    pick.sfx.pickup(0);
+    expect(Math.max(...peaksOf(ctx))).toBeLessThan(Math.max(...peaksOf(pick.ctx)));
   });
 
   it('a wrong target buzzes softly: low, beating, sagging, under a warm low-pass, about 0.2 s, no chime', () => {

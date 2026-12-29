@@ -5,6 +5,7 @@ import { ControlHint } from './ControlHint';
 import { HUD } from './HUD';
 import { ReservedAreas, ReservedAreasProvider, type ReserveMode } from './reservedAreas';
 import { SoundNotice } from './SoundNotice';
+import { ToroTip } from './ToroTip';
 import { TitleScreen } from './TitleScreen';
 import { UnsupportedCard } from './UnsupportedCard';
 import type { GameActions, Screen, UIState } from './uiState';
@@ -54,6 +55,7 @@ export function Overlay({ store, actions }: { store: Store<UIState>; actions: Ga
         <TitleScreen store={store} actions={actions} show={screen === 'title'} />
         <HUD store={store} actions={actions} show={inLevel} dimmed={screen === 'complete'} />
         <ControlHint store={store} show={screen === 'playing'} />
+        <ToroTip store={store} actions={actions} show={screen === 'playing'} />
         <CompletionCard store={store} actions={actions} show={screen === 'complete'} />
         <SoundNotice store={store} showPill={inLevel} />
         <UnsupportedCard show={screen === 'unsupported'} />
